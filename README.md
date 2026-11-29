@@ -83,6 +83,7 @@ cd $HOME\autoclipper
 | Option | What it does | Example |
 |---|---|---|
 | `--per-day N` | Shorts published per day (default 10, from `config.yaml → schedule`) | `--per-day 6` |
+| `--every N` | one Short every N minutes instead (still inside the daily window) | `--every 30` |
 | `--clips N` | max clips taken from this stream | `--clips 50` |
 | `--start HH:MM` / `--end HH:MM` | daily publishing window, IST (default 09:00–23:00) | `--start 10:00 --end 22:30` |
 | `--from T` / `--to T` | only clip part of the stream | `--from 5:00 --to 4:30:00` |

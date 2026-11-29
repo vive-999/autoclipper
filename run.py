@@ -388,12 +388,32 @@ def day_slots(per_day: int, start: str, end: str) -> list[tuple[int, int]]:
     return [divmod(int(round(a + i * step)), 60) for i in range(per_day)]
 
 
-def next_publish_times(con, channel: str, count: int, per_day: int, start: str, end: str) -> list[str]:
-    """Free publish slots after now (+30 min) and after anything already scheduled on this channel."""
-    now = datetime.now(IST) + timedelta(minutes=30)
+def next_publish_times(con, channel: str, count: int, per_day: int, start: str, end: str,
+                       every: int | None = None) -> list[str]:
+    """Free publish slots after now and after anything already scheduled on this channel.
+    every=N  -> one Short every N minutes (inside the daily start-end window)."""
+    lead = timedelta(minutes=every if every else 30)
+    now = datetime.now(IST) + timedelta(minutes=15)
     last = con.execute("SELECT MAX(publish_at) m FROM clips WHERE COALESCE(channel, ?) = ? AND publish_at IS NOT NULL",
                        (channel, channel)).fetchone()["m"]
-    after = max(now, parse_utc(last).astimezone(IST)) if last else now
+    after = max(now, parse_utc(last).astimezone(IST) + (lead if every else timedelta(0))) if last else now
+    if every:
+        h1, m1 = map(int, start.split(":"))
+        h2, m2 = map(int, end.split(":"))
+        out, t = [], after.replace(second=0, microsecond=0)
+        if t.minute % 5:                                   # round up to a tidy :x0 / :x5 minute
+            t += timedelta(minutes=5 - t.minute % 5)
+        while len(out) < count:
+            day_start = t.replace(hour=h1, minute=m1)
+            day_end = t.replace(hour=h2, minute=m2)
+            if t < day_start:
+                t = day_start
+            if t > day_end:
+                t = day_start + timedelta(days=1)
+                continue
+            out.append(utc_iso(t))
+            t += timedelta(minutes=every)
+        return out
     out, day = [], after.date()
     times = day_slots(per_day, start, end)
     while len(out) < count:
@@ -439,7 +459,7 @@ def cmd_schedule(con, cfg, args, report):
         report["warnings"].append("Nothing to schedule (no new highlights found).")
         return
     rows = sorted(rows, key=lambda r: r["start"])   # keep the story order of the stream
-    slots = next_publish_times(con, ch_name, len(rows), per_day, start, end)
+    slots = next_publish_times(con, ch_name, len(rows), per_day, start, end, args.every)
     yt = upload.service(ch)
     info = upload.channel(yt)
     if not info:
@@ -449,7 +469,8 @@ def cmd_schedule(con, cfg, args, report):
             "account (e.g. raj.viveknew999) / the channel itself. Nothing was rendered; your clips are saved.")
         return
     print(f"Logged in as channel: {info['name']}")
-    print(f"Scheduling {len(rows)} Shorts on {info['name']}: {per_day}/day between {start}-{end} IST")
+    plan = f"one every {args.every} min" if args.every else f"{per_day}/day"
+    print(f"Scheduling {len(rows)} Shorts on {info['name']}: {plan} between {start}-{end} IST")
     done = []
     for i, (row, slot) in enumerate(zip(rows, slots), 1):
         tmp = Path(tempfile.mkdtemp())
@@ -484,7 +505,8 @@ def cmd_schedule(con, cfg, args, report):
             report["errors"].append(f"Clip {row['id']} failed: {msg[:200]}")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-    report["scheduled"] = {"channel": ch.get("label", ch_name), "items": done, "per_day": per_day}
+    report["scheduled"] = {"channel": ch.get("label", ch_name), "items": done,
+                           "per_day": f"every {args.every} min" if args.every else f"{per_day}/day"}
 
 
 # ---------------------------------------------------------------- stats
@@ -545,7 +567,7 @@ def build_message(con, cfg, report) -> str:
         first = parse_utc(sch["items"][0][1]).astimezone(IST).strftime("%d %b %H:%M")
         last = parse_utc(sch["items"][-1][1]).astimezone(IST).strftime("%d %b %H:%M")
         L.append(f"🗓 <b>Scheduled {len(sch['items'])} Shorts on {esc(sch['channel'])}</b> "
-                 f"({sch['per_day']}/day) — {first} → {last} IST")
+                 f"({sch['per_day']}) — {first} → {last} IST")
         for vid, slot, title in sch["items"][:12]:
             t = parse_utc(slot).astimezone(IST).strftime("%d %b %H:%M")
             L.append(f"   • {t} — <a href=\"https://youtube.com/shorts/{vid}\">{esc(title[:50])}</a>")
@@ -644,6 +666,7 @@ def main():
                                         "schedule", "instagram"])
     p.add_argument("url", nargs="?", help="(schedule) stream/video link to clip")
     p.add_argument("--per-day", type=int, help="(schedule) Shorts published per day (default from config, 10)")
+    p.add_argument("--every", type=int, help="(schedule) publish one Short every N minutes, e.g. --every 30")
     p.add_argument("--clips", type=int, help="(schedule) max clips to take from this link (default from campaign)")
     p.add_argument("--limit", type=int, help="(schedule) upload at most this many now")
     p.add_argument("--start", help="(schedule) first publish time of the day, IST, e.g. 09:00")
