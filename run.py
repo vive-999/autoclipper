@@ -219,7 +219,8 @@ def cmd_stats(con, cfg, report):
         try:
             yt = upload.service(ch)
         except Exception as e:
-            report["warnings"].append(f"{ch.get('label', ch_name)}: not logged in yet ({ch.get('token_secret')}).")
+            if any(channel_of(cfg, c) == ch_name and c.get("enabled", True) for c in cfg["campaigns"]):
+                report["warnings"].append(f"{ch.get('label', ch_name)}: not logged in yet ({ch.get('token_secret')}).")
             continue
         rows = con.execute("SELECT * FROM clips WHERE video_id IS NOT NULL AND COALESCE(channel, ?) = ?",
                            (ch_name, ch_name)).fetchall()
