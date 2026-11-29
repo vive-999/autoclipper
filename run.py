@@ -114,6 +114,10 @@ def find_picks(cfg, camp, media: Path):
 
 def cmd_plan(con, cfg, report):
     from clipper import fetch
+    if not shutil.which("ffmpeg"):
+        report["errors"].append("ffmpeg not found. Install it (winget install Gyan.FFmpeg), "
+                                "then CLOSE and reopen PowerShell and check `ffmpeg -version`.")
+        return
     for camp in cfg["campaigns"]:
         if not camp.get("enabled", True):
             continue
