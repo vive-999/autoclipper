@@ -28,7 +28,7 @@ campaigns:
   - name: nogla
     display_name: "Nogla $5K"
     channel: english
-    enabled: true
+    enabled: false                    # paused until the Nogla Moments channel is verified + logged in
     submit_reminder: true             # Telegram reminds you to submit each link within 30 min
     streamer: "Nogla"
     credit: "{streamer}"              # bottom text on the video (no logos allowed)
