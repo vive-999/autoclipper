@@ -72,6 +72,7 @@ campaigns:
   - name: carryminati
     channel: viralhardin
     enabled: true
+    local_only: true        # YouTube blocks downloads on GitHub -> runs from your PC (run_local.ps1 / Task Scheduler)
     streamer: "CarryMinati"
     credit: "@CarryMinati"
     sources:

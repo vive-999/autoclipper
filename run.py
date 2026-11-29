@@ -81,6 +81,14 @@ def sources(camp):
     return out
 
 
+ON_GITHUB = os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def runs_here(camp):
+    """local_only campaigns (YouTube sources) are skipped on GitHub, where YouTube blocks downloads."""
+    return camp.get("enabled", True) and not (ON_GITHUB and camp.get("local_only", False))
+
+
 def campaign_active(camp):
     return camp.get("enabled", True) and sources(camp)
 
@@ -119,7 +127,7 @@ def cmd_plan(con, cfg, report):
                                 "then CLOSE and reopen PowerShell and check `ffmpeg -version`.")
         return
     for camp in cfg["campaigns"]:
-        if not camp.get("enabled", True):
+        if not runs_here(camp):
             continue
         for src in sources(camp):
             key = f"{src['url']}#{src['start']:.0f}-{src['end'] or 0:.0f}"
@@ -179,9 +187,9 @@ def cmd_post(con, cfg, report):
     camps = campaigns(cfg)
     for ch_name, ch in channels(cfg).items():
         n = int(ch.get("per_run", u.get("per_run", 1)))
-        rows = [r for r in pending(con, n * 5, ch_name) if camps.get(r["campaign"], {}).get("enabled", True)][:n]
+        rows = [r for r in pending(con, n * 20, ch_name) if runs_here(camps.get(r["campaign"], {}))][:n]
         if not rows:
-            if any(channel_of(cfg, c) == ch_name and c.get("enabled", True) for c in cfg["campaigns"]):
+            if any(channel_of(cfg, c) == ch_name and runs_here(c) for c in cfg["campaigns"]):
                 report["warnings"].append(f"{ch.get('label', ch_name)}: no clips left to post — add VOD links.")
             continue
         try:
@@ -355,7 +363,9 @@ def main():
     report = {"posted": [], "planned": [], "warnings": [], "errors": [], "channels": []}
     steps = {"ci": [cmd_plan, cmd_post, cmd_stats], "plan": [cmd_plan],
              "post": [cmd_post], "stats": [cmd_stats]}[args.command]
-    if args.command in ("ci", "plan") and not any(campaign_active(c) for c in cfg["campaigns"]):
+    if args.command in ("ci", "plan") and not any(campaign_active(c) and runs_here(c) for c in cfg["campaigns"]):
+        if ON_GITHUB and any(campaign_active(c) for c in cfg["campaigns"]):
+            return print("GitHub: all active campaigns are local_only (YouTube sources) — they run from your PC. Nothing to do here.")
         report["warnings"].append("No active campaign with VOD links in config.yaml yet.")
     for step in steps:
         try:

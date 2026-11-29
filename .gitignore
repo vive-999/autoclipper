@@ -5,3 +5,4 @@ output/
 report.csv
 __pycache__/
 .env
+autoclipper_log.txt
