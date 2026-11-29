@@ -206,6 +206,9 @@ def cmd_post(con, cfg, report):
             continue
         try:
             yt = upload.service(ch)
+            if not upload.channel(yt):
+                raise RuntimeError(f"login is an account WITHOUT a YouTube channel — run "
+                                   f"`python run.py auth --channel {ch_name}` and pick the channel's account")
         except Exception as e:
             report["errors"].append(f"{ch.get('label', ch_name)}: {e}")
             continue
@@ -308,8 +311,16 @@ def cmd_schedule(con, cfg, args, report):
         return
     rows = sorted(rows, key=lambda r: r["start"])   # keep the story order of the stream
     slots = next_publish_times(con, ch_name, len(rows), per_day, start, end)
-    print(f"Scheduling {len(rows)} Shorts on {ch.get('label', ch_name)}: {per_day}/day between {start}-{end} IST")
     yt = upload.service(ch)
+    info = upload.channel(yt)
+    if not info:
+        report["errors"].append(
+            f"The YouTube login for '{ch.get('label', ch_name)}' is an account WITHOUT a YouTube channel "
+            f"(wrong Google account). Run: python run.py auth --channel {ch_name}  and choose the channel's "
+            "account (e.g. raj.viveknew999) / the channel itself. Nothing was rendered; your clips are saved.")
+        return
+    print(f"Logged in as channel: {info['name']}")
+    print(f"Scheduling {len(rows)} Shorts on {info['name']}: {per_day}/day between {start}-{end} IST")
     done = []
     for i, (row, slot) in enumerate(zip(rows, slots), 1):
         tmp = Path(tempfile.mkdtemp())
@@ -328,6 +339,11 @@ def cmd_schedule(con, cfg, args, report):
             con.execute("UPDATE clips SET fails=fails+1, error=? WHERE id=?", (str(e)[:500], row["id"]))
             con.commit()
             msg = str(e)
+            if "youtubeSignupRequired" in msg or "401" in msg or "invalid_grant" in msg:
+                con.execute("UPDATE clips SET fails=fails-1 WHERE id=?", (row["id"],))
+                con.commit()
+                report["errors"].append(f"YouTube login problem — run `python run.py auth --channel {ch_name}` again. ({msg[:120]})")
+                break
             if "quotaExceeded" in msg or "uploadLimitExceeded" in msg or "rateLimitExceeded" in msg:
                 con.execute("UPDATE clips SET fails=fails-1 WHERE id=?", (row["id"],))  # not the clip's fault
                 con.commit()

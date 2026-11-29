@@ -5,9 +5,37 @@ from pathlib import Path
 _model = None
 
 
+def _patch_av():
+    """Newer PyAV removed the `metadata_errors` argument that some faster-whisper versions pass."""
+    try:
+        import av
+        if getattr(av.open, "_autoclipper", False):
+            return
+        orig = av.open
+
+        def safe_open(*a, **k):
+            try:
+                return orig(*a, **k)
+            except TypeError as e:
+                if "metadata_errors" in str(e):
+                    k.pop("metadata_errors", None)
+                    return orig(*a, **k)
+                raise
+        safe_open._autoclipper = True
+        av.open = safe_open
+        import faster_whisper.audio as fwa
+        if hasattr(fwa, "av"):
+            fwa.av.open = safe_open
+    except Exception:
+        pass
+
+
 def _whisper(model_name: str):
     global _model
     if _model is None:
+        import os
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+        _patch_av()
         from faster_whisper import WhisperModel
         _model = WhisperModel(model_name, device="auto", compute_type="int8")
     return _model
