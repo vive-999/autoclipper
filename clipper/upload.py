@@ -12,8 +12,10 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"   # only files AutoClipper itself creates
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
-          "https://www.googleapis.com/auth/youtube.readonly"]
+          "https://www.googleapis.com/auth/youtube.readonly",
+          DRIVE_SCOPE]
 ROOT = Path(__file__).resolve().parent.parent
 SECRET = ROOT / "client_secret.json"
 
@@ -31,17 +33,18 @@ def login_interactive(ch: dict) -> Path:
     return path
 
 
-def service(ch: dict | None = None):
+def credentials(ch: dict | None = None) -> Credentials:
     ch = ch or {"token_secret": "YT_TOKEN_JSON", "token_file": "token.json"}
     env = os.environ.get(ch.get("token_secret", "YT_TOKEN_JSON"))
     path = ROOT / ch.get("token_file", "token.json")
+    import json
     if env:
-        import json
-        creds = Credentials.from_authorized_user_info(json.loads(env), SCOPES)
+        info = json.loads(env)
     elif path.exists():
-        creds = Credentials.from_authorized_user_file(str(path), SCOPES)
+        info = json.loads(path.read_text())
     else:
         raise RuntimeError(f"No YouTube login for this channel (secret {ch.get('token_secret')} is empty).")
+    creds = Credentials.from_authorized_user_info(info)   # keep the scopes the token was granted
     if not creds.valid:
         if creds.refresh_token:
             try:
@@ -49,10 +52,29 @@ def service(ch: dict | None = None):
             except Exception as e:
                 raise RuntimeError(
                     "YouTube login expired/revoked. Run `python run.py auth` again and update "
-                    f"the YT_TOKEN_JSON secret. ({e})")
+                    f"the {ch.get('token_secret')} secret. ({e})")
         else:
             raise RuntimeError("YouTube token has no refresh token — run `python run.py auth` again.")
-    return build("youtube", "v3", credentials=creds, cache_discovery=False)
+    return creds
+
+
+def has_drive(ch: dict | None = None) -> bool:
+    try:
+        return DRIVE_SCOPE in (credentials(ch).scopes or [])
+    except Exception:
+        return False
+
+
+def service(ch: dict | None = None):
+    return build("youtube", "v3", credentials=credentials(ch), cache_discovery=False)
+
+
+def drive_service(ch: dict | None = None):
+    creds = credentials(ch)
+    if DRIVE_SCOPE not in (creds.scopes or []):
+        raise RuntimeError("Google login has no Drive permission yet — run `python run.py auth "
+                           "--channel <name>` again (and enable the Google Drive API in Cloud Console).")
+    return build("drive", "v3", credentials=creds, cache_discovery=False)
 
 
 def upload(yt, path: Path, title: str, description: str, tags: list[str], cfg: dict,

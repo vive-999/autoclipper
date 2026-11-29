@@ -93,6 +93,30 @@ cd $HOME\autoclipper
 New links are scheduled **after** whatever is already scheduled, so you can paste the next stream any time.
 If YouTube's daily upload limit stops it halfway, run `.\run_local.ps1 schedule` (no link) the next day to upload the rest.
 
+## Instagram Reels (posted automatically with every Short)
+
+Every clip scheduled for YouTube is also saved to a folder **"AutoClipper (do not delete)"** in your Google Drive.
+GitHub checks every 30 minutes and posts it as an **Instagram Reel** when its YouTube publish time arrives, then deletes it from Drive.
+AutoClipper can only see files it created (Drive permission `drive.file`), nothing else in your Drive.
+
+**One-time setup**
+1. Instagram → Settings → *Account type and tools* → **Switch to professional account → Creator**.
+2. Google Cloud Console (same project) → APIs & Services → Library → **Google Drive API → Enable**.
+3. Log in again so the Google token also has Drive permission, then update the `YT_TOKEN_JSON` secret:
+   ```powershell
+   python run.py auth --channel viralhardin
+   Get-Content token.json -Raw | Set-Clipboard
+   ```
+4. developers.facebook.com → **My Apps → Create App** → use case *Manage messaging & content on Instagram* →
+   **Instagram → API setup with Instagram login → Add account** (if asked, accept the tester invite in the Instagram app:
+   Settings → Apps and websites → Tester invites) → **Generate token** → copy it.
+5. GitHub secret **`IG_TOKEN`** = that token.
+6. Actions → AutoClipper → Run workflow → `instagram` to test.
+
+The token lasts 60 days. AutoClipper refreshes it weekly and Telegram warns you around day 50 to generate a new one.
+Instagram allows up to 100 API posts per 24 hours, so 10 a day is fine.
+Turn Instagram off: `config.yaml → channels → viralhardin → instagram → enabled: false`.
+
 ## Run on your PC (Windows)
 
 Useful when YouTube blocks downloads on GitHub, or when you want to check clips before posting.

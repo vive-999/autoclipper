@@ -222,6 +222,8 @@ def cmd_post(con, cfg, report):
                 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 con.execute("UPDATE clips SET video_id=?, posted_at=?, error=NULL, channel=? WHERE id=?",
                             (vid, now, ch_name, row["id"]))
+                con.commit()
+                park_for_instagram(con, cfg, ch_name, ch, row, video, report)   # posted by the instagram step
                 camp = camps.get(row["campaign"], {})
                 report["posted"].append({"title": row["title"], "vid": vid, "channel": ch.get("label", ch_name),
                                          "submit": camp.get("submit_reminder", False),
@@ -237,6 +239,133 @@ def cmd_post(con, cfg, report):
                 con.commit()
                 shutil.rmtree(tmp, ignore_errors=True)
 
+
+
+# ---------------------------------------------------------------- instagram (cross-post)
+def ig_cfg(cfg, ch_name):
+    ig = (channels(cfg).get(ch_name) or {}).get("instagram") or {}
+    return ig if ig.get("enabled") else None
+
+
+def ig_caption(row) -> str:
+    hook = row["hook"] or row["title"]
+    tags = [t for t in (row["tags"] or "").split(",") if t and t.lower() != "#shorts"]
+    tags = tags + [t for t in ("#reels", "#reelsindia") if t not in tags]
+    desc = "\n".join(l for l in (row["description"] or "").splitlines()
+                     if l.strip() and not all(w.startswith("#") for w in l.split()))
+    return f"{hook}\n\n{desc.strip()}\n\n{' '.join(tags)}"
+
+
+def park_for_instagram(con, cfg, ch_name, ch, row, video: Path, report) -> None:
+    """Save the rendered clip to Google Drive so GitHub can post it to Instagram at publish time."""
+    if not ig_cfg(cfg, ch_name):
+        return
+    from clipper import gdrive, upload
+    try:
+        fid = gdrive.put(upload.drive_service(ch), video, f"clip_{row['id']}.mp4")
+        con.execute("UPDATE clips SET drive_id=? WHERE id=?", (fid, row["id"]))
+        con.commit()
+        print("    saved to Google Drive for Instagram")
+    except Exception as e:
+        msg = f"Instagram copy not saved for clip {row['id']}: {str(e)[:160]}"
+        if msg not in report["warnings"]:
+            report["warnings"].append(msg)
+
+
+def cmd_instagram(con, cfg, report, max_per_run=None):
+    """Post Reels whose publish time has arrived (clips parked in Drive by `schedule`/`post`)."""
+    from clipper import gdrive, instagram, upload
+    now_iso = utc_iso(datetime.now(timezone.utc))
+    report.setdefault("ig_posted", [])
+    for ch_name, ch in channels(cfg).items():
+        ig = ig_cfg(cfg, ch_name)
+        if not ig:
+            continue
+        tok = instagram.token(ig)
+        if not tok:
+            continue   # token only lives on GitHub; PC runs skip silently
+        try:
+            prof = instagram.me(ig, tok)
+        except Exception as e:
+            report["errors"].append(f"Instagram login failed ({ig.get('token_secret', 'IG_TOKEN')}): {str(e)[:200]}")
+            continue
+        report.setdefault("ig_profiles", []).append(prof)
+        ig_id = str(prof.get("user_id") or prof.get("id"))
+        _ig_token_age(con, ig, tok, report)
+        n = max_per_run or int(ig.get("per_run", 3))
+        rows = con.execute(
+            "SELECT * FROM clips WHERE drive_id IS NOT NULL AND ig_media_id IS NULL AND ig_fails < 3 "
+            "AND COALESCE(channel, ?) = ? AND (publish_at IS NULL OR publish_at <= ?) "
+            "ORDER BY COALESCE(publish_at, posted_at) LIMIT ?", (ch_name, ch_name, now_iso, n)).fetchall()
+        if not rows:
+            continue
+        drive = upload.drive_service(ch)
+        for row in rows:
+            tmp = Path(tempfile.mkdtemp())
+            try:
+                print(f"instagram: clip {row['id']}")
+                video = gdrive.get(drive, row["drive_id"], tmp / "reel.mp4")
+                res = instagram.publish_reel(ig, tok, ig_id, video, ig_caption(row))
+                con.execute("UPDATE clips SET ig_media_id=?, ig_permalink=?, ig_posted_at=?, ig_error=NULL WHERE id=?",
+                            (res["id"], res["permalink"], now_iso, row["id"]))
+                con.commit()
+                gdrive.delete(drive, row["drive_id"])
+                con.execute("UPDATE clips SET drive_id=NULL WHERE id=?", (row["id"],))
+                report["ig_posted"].append({"title": row["hook"] or row["title"], "link": res["permalink"],
+                                            "account": prof.get("username", "instagram")})
+            except Exception as e:
+                con.execute("UPDATE clips SET ig_fails=ig_fails+1, ig_error=? WHERE id=?", (str(e)[:500], row["id"]))
+                report["errors"].append(f"Instagram clip {row['id']} failed: {str(e)[:200]}")
+                if "limit" in str(e).lower():
+                    break
+            finally:
+                con.commit()
+                shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _ig_token_age(con, ig, tok, report):
+    """Track when this token was first seen, refresh weekly, warn before the 60-day expiry."""
+    from clipper import instagram
+    fp = instagram.token_fingerprint(tok)
+    if db.get_meta(con, "ig_token_fp") != fp:
+        db.set_meta(con, "ig_token_fp", fp)
+        db.set_meta(con, "ig_token_since", utc_iso(datetime.now(timezone.utc)))
+        db.set_meta(con, "ig_token_refreshed", "")
+    since = parse_utc(db.get_meta(con, "ig_token_since"))
+    last = db.get_meta(con, "ig_token_refreshed") or ""
+    age = datetime.now(timezone.utc) - since
+    if age > timedelta(days=1) and (not last or datetime.now(timezone.utc) - parse_utc(last) > timedelta(days=7)):
+        try:
+            r = instagram.refresh(ig, tok)
+            db.set_meta(con, "ig_token_refreshed", utc_iso(datetime.now(timezone.utc)))
+            if r.get("access_token") == tok:   # same token, expiry extended
+                db.set_meta(con, "ig_token_since", utc_iso(datetime.now(timezone.utc)))
+                age = timedelta(0)
+        except Exception:
+            pass
+    if age > timedelta(days=50):
+        report["warnings"].append(f"Instagram token is {age.days} days old (expires at 60). Generate a new one in "
+                                  "your Meta app and update the IG_TOKEN GitHub secret.")
+
+
+def ig_stats(con, cfg, report):
+    from clipper import instagram
+    for ch_name, ch in channels(cfg).items():
+        ig = ig_cfg(cfg, ch_name)
+        tok = instagram.token(ig) if ig else None
+        if not tok:
+            continue
+        if not report.get("ig_profiles"):
+            try:
+                report.setdefault("ig_profiles", []).append(instagram.me(ig, tok))
+            except Exception:
+                continue
+        rows = con.execute("SELECT id, ig_media_id FROM clips WHERE ig_media_id IS NOT NULL "
+                           "ORDER BY ig_posted_at DESC LIMIT 60").fetchall()
+        for r in rows:
+            st = instagram.media_stats(ig, tok, r["ig_media_id"])
+            con.execute("UPDATE clips SET ig_views=?, ig_likes=? WHERE id=?", (st["views"], st["likes"], r["id"]))
+        con.commit()
 
 
 # ---------------------------------------------------------------- scheduling (YouTube native)
@@ -335,6 +464,7 @@ def cmd_schedule(con, cfg, args, report):
             con.commit()
             done.append((vid, slot, row["title"]))
             print(f"    scheduled https://youtube.com/shorts/{vid}")
+            park_for_instagram(con, cfg, ch_name, ch, row, video, report)
         except Exception as e:
             con.execute("UPDATE clips SET fails=fails+1, error=? WHERE id=?", (str(e)[:500], row["id"]))
             con.commit()
@@ -389,6 +519,14 @@ def cmd_stats(con, cfg, report):
                 "uploads from unaudited API projects. Submit the free audit form (README → Troubleshooting).")
 
 
+def cmd_stats_all(con, cfg, report):
+    cmd_stats(con, cfg, report)
+    try:
+        ig_stats(con, cfg, report)
+    except Exception as e:
+        report["warnings"].append(f"Instagram stats: {str(e)[:150]}")
+
+
 def build_message(con, cfg, report) -> str:
     now = datetime.now(IST).strftime("%d %b %H:%M IST")
     L = [f"<b>🎬 AutoClipper</b> · {now}"]
@@ -397,6 +535,9 @@ def build_message(con, cfg, report) -> str:
         if p["submit"]:
             L.append(f"   ⏱ <b>Submit this link on Content Rewards ({esc(p['campaign'])}) within 30 min!</b>\n"
                      f"   <code>https://youtube.com/shorts/{p['vid']}</code>")
+    for p in report.get("ig_posted", []):
+        link = f"<a href=\"{p['link']}\">{esc(p['title'][:60])}</a>" if p.get("link") else esc(p["title"][:60])
+        L.append(f"📸 <b>Instagram @{esc(p['account'])}</b>: {link}")
     for streamer, n in report["planned"]:
         L.append(f"🔎 Found {n} new highlights ({esc(streamer)})")
     sch = report.get("scheduled")
@@ -433,6 +574,12 @@ def build_message(con, cfg, report) -> str:
         elif q:
             L.append(f"   📦 {q} clips waiting to be scheduled/posted")
 
+    for prof in report.get("ig_profiles", []):
+        it = con.execute("SELECT COUNT(*) n, COALESCE(SUM(ig_views),0) v, COALESCE(SUM(ig_likes),0) l FROM clips "
+                         "WHERE ig_media_id IS NOT NULL").fetchone()
+        waiting = con.execute("SELECT COUNT(*) FROM clips WHERE drive_id IS NOT NULL AND ig_media_id IS NULL").fetchone()[0]
+        L.append(f"\n📸 <b>Instagram @{esc(prof.get('username', ''))}</b> — {int(prof.get('followers_count', 0)):,} followers · "
+                 f"{it['n']} Reels · {it['v']:,} views · ❤️ {it['l']:,}" + (f" · ⏳ {waiting} waiting" if waiting else ""))
     tot = con.execute("SELECT COALESCE(SUM(views),0) v FROM clips WHERE video_id IS NOT NULL").fetchone()["v"]
     db.set_meta(con, "last_total_views", tot)
     L.append(f"\n📈 All clip views: <b>{tot:,}</b> (+{max(tot - prev, 0):,} since last run)")
@@ -493,7 +640,8 @@ def cmd_telegram_test():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["ci", "plan", "post", "stats", "preview", "auth", "telegram-test", "schedule"])
+    p.add_argument("command", choices=["ci", "plan", "post", "stats", "preview", "auth", "telegram-test",
+                                        "schedule", "instagram"])
     p.add_argument("url", nargs="?", help="(schedule) stream/video link to clip")
     p.add_argument("--per-day", type=int, help="(schedule) Shorts published per day (default from config, 10)")
     p.add_argument("--clips", type=int, help="(schedule) max clips to take from this link (default from campaign)")
@@ -539,15 +687,29 @@ def main():
             traceback.print_exc()
             report["errors"].append(f"schedule: {str(e)[:300]}")
         try:
-            cmd_stats(con, cfg, report)
+            cmd_stats_all(con, cfg, report)
         except Exception as e:
             report["warnings"].append(f"stats: {str(e)[:200]}")
         msg = build_message(con, cfg, report)
         print(msg)
         telegram.send(msg)
         return
-    steps = {"ci": [cmd_plan, cmd_post, cmd_stats], "plan": [cmd_plan],
-             "post": [cmd_post], "stats": [cmd_stats]}[args.command]
+    if args.command == "instagram":   # hourly on GitHub: quiet unless something was posted or failed
+        try:
+            cmd_instagram(con, cfg, report)
+        except Exception as e:
+            traceback.print_exc()
+            report["errors"].append(f"instagram: {str(e)[:300]}")
+        if report.get("ig_posted") or report["errors"]:
+            report["ig_profiles"] = report.get("ig_profiles", [])
+            msg = build_message(con, cfg, report)
+            print(msg)
+            telegram.send(msg)
+        else:
+            print("instagram: nothing due")
+        return
+    steps = {"ci": [cmd_plan, cmd_post, cmd_instagram, cmd_stats_all], "plan": [cmd_plan],
+             "post": [cmd_post, cmd_instagram], "stats": [cmd_stats_all]}[args.command]
     if args.command in ("ci", "plan") and not any(campaign_active(c) and runs_here(c) for c in cfg["campaigns"]):
         if not any(campaign_active(c) for c in cfg["campaigns"]):
             report["warnings"].append("No active campaign with VOD links in config.yaml yet.")

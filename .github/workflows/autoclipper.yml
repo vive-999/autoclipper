@@ -10,13 +10,15 @@ on:
     - cron: "7 13 * * *"
     - cron: "7 15 * * *"
     - cron: "7 17 * * *"
+    # Instagram: every 30 min, post Reels whose YouTube publish time has arrived (quiet if nothing due)
+    - cron: "23,53 * * * *"
   workflow_dispatch:          # "Run workflow" button on the Actions tab
     inputs:
       command:
         description: "What to run"
         type: choice
         default: ci
-        options: [ci, plan, post, stats]
+        options: [ci, plan, post, stats, instagram]
 
 permissions:
   contents: write             # lets the run save autoclipper.db back to the repo
@@ -38,6 +40,7 @@ jobs:
           cache: pip
 
       - name: Install ffmpeg + fonts
+        if: github.event.schedule != '23,53 * * * *'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-liberation fonts-noto-core > /dev/null
@@ -58,7 +61,8 @@ jobs:
           YT_TOKEN_EN_JSON: ${{ secrets.YT_TOKEN_EN_JSON }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python run.py ${{ inputs.command || 'ci' }}
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+        run: python run.py ${{ inputs.command || (github.event.schedule == '23,53 * * * *' && 'instagram' || 'ci') }}
 
       - name: Save progress (autoclipper.db)
         if: always()

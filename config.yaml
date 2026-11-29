@@ -16,6 +16,11 @@ channels:
     token_secret: YT_TOKEN_JSON
     token_file: token.json
     per_run: 1
+    instagram:                        # cross-post every Short as an Instagram Reel at the same time
+      enabled: true
+      token_secret: IG_TOKEN          # GitHub secret with the token from your Meta app
+      per_run: 3                      # max Reels per check (GitHub checks every 30 min)
+      api_version: "v25.0"
 
 # ---------- Campaigns ----------
 # Only add streamers whose campaign or written permission allows clipping.
