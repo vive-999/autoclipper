@@ -25,15 +25,18 @@ You need: a PC with Python 3.11+ (only for steps 2 and 3, to log in once), your 
 5. ⭐ Still on the Audience page, click **Publish app** → Confirm. *Without this, Google logs the bot out every 7 days.* You don't need to submit it for verification.
 6. **Credentials → Create credentials → OAuth client ID → Desktop app** → Create → **Download JSON**. Rename the file to `client_secret.json`.
 
-### 2. Log in to YouTube once on your PC
+### 2. Log in to YouTube once on your PC (once per channel)
 ```bash
 git clone https://github.com/vive-999/autoclipper
 cd autoclipper
 pip install -r requirements.txt
 # put client_secret.json in this folder, then:
-python run.py auth
+python run.py auth --channel viralhardin    # creates token.json
+python run.py auth --channel english        # creates token_english.json
 ```
-A browser opens. Sign in with the channel's Gmail → "Google hasn't verified this app" → **Advanced → Go to AutoClipper** → **Continue**. This creates `token.json`.
+A browser opens. Sign in with the Gmail → **choose the right channel** when Google asks which account/channel to use → "Google hasn't verified this app" → **Advanced → Go to AutoClipper** → **Continue**.
+
+Channels are defined at the top of `config.yaml` (`channels:`). Each campaign says which channel it posts to.
 
 > `client_secret.json` and `token.json` are your keys. They're git-ignored. **Never commit them or send them to anyone.**
 
@@ -53,7 +56,8 @@ Repo → **Settings → Secrets and variables → Actions → New repository sec
 
 | Name | Value |
 |---|---|
-| `YT_TOKEN_JSON` | the **entire contents** of `token.json` (open it in Notepad, copy everything) |
+| `YT_TOKEN_JSON` | the **entire contents** of `token.json` (Viral Har Din) |
+| `YT_TOKEN_EN_JSON` | the **entire contents** of `token_english.json` (English campaign channel) |
 | `TELEGRAM_BOT_TOKEN` | the token from BotFather |
 | `TELEGRAM_CHAT_ID` | the chat id from step 3 |
 
@@ -68,7 +72,7 @@ Go to **Actions** tab → enable workflows if asked → **AutoClipper → Run wo
 
 ## Daily use (5 min)
 - **Keep the queue full:** Telegram tells you how many days of clips are left. Add new VOD links to `config.yaml` when it gets low.
-- **Submit to the campaign:** copy the new Short links from Telegram into the campaign platform. Views only pay once they're submitted.
+- **Submit to the campaign within 30 minutes:** for campaign clips, Telegram shows ⏱ and the link. Paste it into Content Rewards from your phone. Views only pay once a clip is submitted.
 - **Change posting frequency:** edit the `cron` lines in `.github/workflows/autoclipper.yml` (4 lines = 4 runs a day) and set `runs_per_day` in `config.yaml` to match.
 - **Check quality first (optional):** `python run.py preview -n 5` on your PC renders the next 5 Shorts into `output/` without uploading.
 

@@ -55,6 +55,7 @@ jobs:
       - name: Run AutoClipper
         env:
           YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
+          YT_TOKEN_EN_JSON: ${{ secrets.YT_TOKEN_EN_JSON }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python run.py ${{ inputs.command || 'ci' }}

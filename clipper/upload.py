@@ -16,27 +16,32 @@ SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
           "https://www.googleapis.com/auth/youtube.readonly"]
 ROOT = Path(__file__).resolve().parent.parent
 SECRET = ROOT / "client_secret.json"
-TOKEN = ROOT / "token.json"
 
 
-def login_interactive() -> Path:
+def login_interactive(ch: dict) -> Path:
+    """ch = channel config, e.g. {"token_secret": "YT_TOKEN_JSON", "token_file": "token.json"}"""
     from google_auth_oauthlib.flow import InstalledAppFlow
     if not SECRET.exists():
-        raise SystemExit("client_secret.json missing — see SETUP.md step 3.")
-    creds = InstalledAppFlow.from_client_secrets_file(str(SECRET), SCOPES).run_local_server(port=0)
-    TOKEN.write_text(creds.to_json())
-    return TOKEN
+        raise SystemExit("client_secret.json missing — see README step 1.")
+    flow = InstalledAppFlow.from_client_secrets_file(str(SECRET), SCOPES)
+    # prompt=select_account lets you pick which channel (brand account) to log in as
+    creds = flow.run_local_server(port=0, prompt="select_account consent")
+    path = ROOT / ch.get("token_file", "token.json")
+    path.write_text(creds.to_json())
+    return path
 
 
-def service():
-    env = os.environ.get("YT_TOKEN_JSON")
+def service(ch: dict | None = None):
+    ch = ch or {"token_secret": "YT_TOKEN_JSON", "token_file": "token.json"}
+    env = os.environ.get(ch.get("token_secret", "YT_TOKEN_JSON"))
+    path = ROOT / ch.get("token_file", "token.json")
     if env:
         import json
         creds = Credentials.from_authorized_user_info(json.loads(env), SCOPES)
-    elif TOKEN.exists():
-        creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES)
+    elif path.exists():
+        creds = Credentials.from_authorized_user_file(str(path), SCOPES)
     else:
-        raise RuntimeError("No YouTube login. Run `python run.py auth` on your PC first.")
+        raise RuntimeError(f"No YouTube login for this channel (secret {ch.get('token_secret')} is empty).")
     if not creds.valid:
         if creds.refresh_token:
             try:

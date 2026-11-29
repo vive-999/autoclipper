@@ -1,5 +1,5 @@
 client_secret*.json
-token.json
+token*.json
 vods/
 output/
 report.csv

@@ -23,10 +23,15 @@ def _run(url: str, opts: dict) -> Path:
     return matches[-1]
 
 
-def audio_only(url: str, out_dir: Path) -> Path:
+def audio_only(url: str, out_dir: Path, start: float = 0, end: float | None = None) -> Path:
+    """Audio of the VOD (optionally only start..end seconds). Times in the returned
+    file are relative to `start`."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    return _run(url, {"outtmpl": str(out_dir / "%(id)s.audio.%(ext)s"),
-                      "format": "ba[abr<=96]/ba/b"})
+    opts = {"outtmpl": str(out_dir / "%(id)s.audio.%(ext)s"),
+            "format": "audio_only/ba[abr<=96]/ba/worst"}
+    if start or end:
+        opts["download_ranges"] = download_range_func(None, [(start, end or float("inf"))])
+    return _run(url, opts)
 
 
 def section(url: str, start: float, end: float, out_dir: Path) -> Path:

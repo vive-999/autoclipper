@@ -2,42 +2,115 @@
 #  AutoClipper config — edit on GitHub, commit, and the next run picks it up
 # ============================================================
 
-# One entry per clipping campaign you've joined.
-# Only add streamers whose campaign / written permission allows clipping.
-campaigns:
-  - name: "example-campaign"          # any short name, used for folders
-    streamer: "StreamerName"          # shown as credit on every clip
-    sources:                          # VOD links the campaign gives you (YouTube/Twitch/Kick/Drive)
-      - "https://www.youtube.com/watch?v=XXXXXXXXXXX"
-    hashtags: ["#shorts", "#gaming"]  # add campaign-required tags here
-    title_templates:                  # {streamer} and {n} are filled in automatically
-      - "{streamer} couldn't believe this 😳"
-      - "{streamer}'s craziest moment"
-      - "This is why {streamer} is the GOAT"
-    description: |
-      Clip from {streamer}'s stream. All credit to {streamer}.
-      Clipped as part of an official clipping campaign.
+# ---------- YouTube channels ----------
+# Each channel has its own login, stored as a GitHub secret.
+# Create the token on your PC with:  python run.py auth --channel <key>
+channels:
+  english:
+    label: "Nogla Moments"            # shown in Telegram reports
+    token_secret: YT_TOKEN_EN_JSON    # GitHub secret name
+    token_file: token_english.json    # local file created by `auth`
+    per_run: 1                        # Shorts posted to this channel per run
+  viralhardin:
+    label: "Viral Har Din"
+    token_secret: YT_TOKEN_JSON
+    token_file: token.json
+    per_run: 1
 
+# ---------- Campaigns ----------
+# Only add streamers whose campaign or written permission allows clipping.
+campaigns:
+
+  # Content Rewards → "Nogla $5,000 Clipping Campaign" (Reach) — $2 per 1K views
+  # Rules: https://reachclipping.com/Nogla  (English only, 50%+ US/UK/CA/AU/NZ audience,
+  # mention a creator in caption/overlay, #fortnitecreative #uefn, no logos, no AI videos,
+  # submit link within 30 min of posting, payout after 10K views)
+  - name: nogla
+    display_name: "Nogla $5K"
+    channel: english
+    enabled: true
+    submit_reminder: true             # Telegram reminds you to submit each link within 30 min
+    streamer: "Nogla"
+    credit: "{streamer}"              # bottom text on the video (no logos allowed)
+    sources:                          # only the parts where the duo plays together
+      - url: "https://www.twitch.tv/videos/2928889524"
+        streamer: "Nogla & Pastaroniravioli"
+        start: "0:00"
+        end: "2:42:14"
+      - url: "https://www.twitch.tv/videos/2928896805"
+        streamer: "Pastaroniravioli & Nogla"
+        start: "14:58"
+        end: "2:25:44"
+      - url: "https://www.twitch.tv/videos/2932512087"
+        streamer: "Emerome & MoomooClover"
+        start: "15:19"
+        end: "2:19:09"
+      - url: "https://www.twitch.tv/videos/2932480450"
+        streamer: "MoomooClover & Emerome"
+        start: "50:50"
+        end: "2:54:03"
+    hashtags: ["#fortnitecreative", "#uefn", "#fortnite", "#shorts"]
+    title_hashtags: ["#fortnitecreative", "#uefn", "#shorts"]   # also put these in the title
+    title_templates:                  # English only; {streamer} is required by the campaign
+      - "{streamer} did NOT expect this 😂"
+      - "{streamer} lost it at this moment"
+      - "This {streamer} moment is insane"
+      - "{streamer} couldn't stop laughing"
+      - "How did {streamer} pull this off?!"
+      - "Wait for {streamer}'s reaction 💀"
+    description: |
+      {streamer} playing together on stream. All credit to {streamer}.
+      Watch them live on Twitch!
+    clips:
+      per_vod: 12
+    edit:
+      language: "en"
+      title_overlay: true
+
+  # Viral Har Din — Hindi streamers who gave you WRITTEN permission.
+  # Copy this block for each streamer, add their VOD links, set enabled: true.
+  - name: hindi-streamer-1
+    channel: viralhardin
+    enabled: false
+    streamer: "StreamerName"
+    credit: "@{streamer}"
+    sources:
+      - "https://www.youtube.com/watch?v=XXXXXXXXXXX"
+    hashtags: ["#shorts", "#gaming", "#viral", "#hindigaming"]
+    title_hashtags: ["#shorts"]
+    title_templates:
+      - "{streamer} ka ye moment 😂"
+      - "{streamer} ko yakeen nahi hua 😳"
+      - "Bhai ye kya ho gaya {streamer} 💀"
+      - "{streamer} ka sabse viral clutch 🔥"
+      - "Isliye {streamer} legend hai"
+    description: |
+      {streamer} ke stream se clip. Full credit: {streamer}. Posted with permission.
+      Roz naye viral gaming moments — Viral Har Din!
+    edit:
+      language: "hi"
+
+# ---------- Defaults ----------
 clips:
-  per_vod: 8              # how many highlights to pull from each VOD
-  min_seconds: 20         # Shorts must be under 60s; campaigns usually want 15-45s
+  per_vod: 8              # highlights pulled from each VOD
+  min_seconds: 20
   max_seconds: 45
   pre_roll: 8             # seconds kept before the peak moment (the build-up)
-  min_gap: 60             # seconds between two highlights (avoid duplicates)
+  min_gap: 60             # seconds between two highlights
 
 edit:
   width: 1080
   height: 1920
-  layout: "blur"          # "blur" = full gameplay on blurred background, "crop" = zoomed center crop
-  captions: true          # auto subtitles with Whisper
-  whisper_model: "small"  # tiny / base / small / medium  (bigger = better + slower)
-  language: null          # null = auto-detect, or "hi" / "en"
-  title_overlay: true     # big hook text at the top
+  layout: "blur"          # "blur" = full gameplay on blurred background, "crop" = zoomed centre
+  captions: true
+  whisper_model: "small"
+  language: null          # null = auto-detect
+  title_overlay: true
   font: "Arial"
 
 upload:
-  privacy: "public"       # public / unlisted / private
-  per_run: 1              # Shorts posted each time GitHub Actions runs
-  runs_per_day: 6         # keep in sync with the cron lines in .github/workflows/autoclipper.yml
-  category_id: "20"       # 20 = Gaming
+  privacy: "public"
+  per_run: 1              # default per channel (channels can override)
+  runs_per_day: 6         # keep in sync with cron lines in .github/workflows/autoclipper.yml
+  category_id: "20"       # Gaming
   made_for_kids: false
