@@ -1,0 +1,6 @@
+yt-dlp
+faster-whisper
+numpy
+PyYAML
+google-api-python-client
+google-auth-oauthlib

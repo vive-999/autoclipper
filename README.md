@@ -1,0 +1,104 @@
+# AutoClipper
+
+Turns gameplay VODs from **streamers who allow clipping** (paid clipping campaigns) into YouTube Shorts and posts them automatically. **GitHub Actions** runs it 6 times a day, and **Telegram** gets a stats report after every run.
+
+```
+GitHub Actions (6×/day) ─► find hype moments in new VODs (audio only)
+                        ─► download just that clip ─► 9:16 edit + captions + title + credit
+                        ─► upload to YouTube ─► refresh views ─► 📲 Telegram report
+                        ─► save progress (autoclipper.db) back to this repo
+```
+
+> ⚠️ Only add VODs from campaigns or streamers that allow clipping. Random channels and movie footage get copyright strikes.
+
+---
+
+## One-time setup (~30 min)
+
+You need: a PC with Python 3.11+ (only for steps 2 and 3, to log in once), your new Gmail, and Telegram.
+
+### 1. Google Cloud: allow uploads to your channel
+1. Create the YouTube channel on the new Gmail (youtube.com → profile icon → Create a channel), then verify it at **youtube.com/verify**.
+2. Go to **console.cloud.google.com** (signed in with the same Gmail) → **New project** "AutoClipper".
+3. **APIs & Services → Library** → **YouTube Data API v3** → **Enable**.
+4. **OAuth consent screen** (may be called "Google Auth Platform"): External → app name "AutoClipper" → your Gmail as support/developer email → Save. Under **Audience → Test users**, add your Gmail.
+5. ⭐ Still on the Audience page, click **Publish app** → Confirm. *Without this, Google logs the bot out every 7 days.* You don't need to submit it for verification.
+6. **Credentials → Create credentials → OAuth client ID → Desktop app** → Create → **Download JSON**. Rename the file to `client_secret.json`.
+
+### 2. Log in to YouTube once on your PC
+```bash
+git clone https://github.com/vive-999/autoclipper
+cd autoclipper
+pip install -r requirements.txt
+# put client_secret.json in this folder, then:
+python run.py auth
+```
+A browser opens. Sign in with the channel's Gmail → "Google hasn't verified this app" → **Advanced → Go to AutoClipper** → **Continue**. This creates `token.json`.
+
+> `client_secret.json` and `token.json` are your keys. They're git-ignored. **Never commit them or send them to anyone.**
+
+### 3. Telegram bot
+1. In Telegram, open **@BotFather** → `/newbot` → pick a name → copy the **bot token**.
+2. Open your new bot and press **START**, or send "hi".
+3. On your PC:
+   ```bash
+   # Windows PowerShell:  $env:TELEGRAM_BOT_TOKEN="123:ABC..."
+   # Mac/Linux:           export TELEGRAM_BOT_TOKEN="123:ABC..."
+   python run.py telegram-test
+   ```
+   It prints your **chat id** and sends a test message to your Telegram.
+
+### 4. Add the 3 secrets on GitHub
+Repo → **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Name | Value |
+|---|---|
+| `YT_TOKEN_JSON` | the **entire contents** of `token.json` (open it in Notepad, copy everything) |
+| `TELEGRAM_BOT_TOKEN` | the token from BotFather |
+| `TELEGRAM_CHAT_ID` | the chat id from step 3 |
+
+### 5. Add your campaign
+1. Join a gaming clipping campaign (Content Rewards, Whop, or a streamer's Discord program) and verify your YouTube channel there.
+2. On GitHub, open **`config.yaml` → ✏️ Edit**. Set `streamer`, paste the campaign's VOD links under `sources`, add any required hashtags, and write a few title templates → **Commit**.
+
+### 6. Start it
+Go to **Actions** tab → enable workflows if asked → **AutoClipper → Run workflow**. A report should reach Telegram within about 10 minutes. After that it runs by itself 6 times a day (about 09:37, 12:37, 15:37, 18:37, 20:37 and 22:37 IST).
+
+---
+
+## Daily use (5 min)
+- **Keep the queue full:** Telegram tells you how many days of clips are left. Add new VOD links to `config.yaml` when it gets low.
+- **Submit to the campaign:** copy the new Short links from Telegram into the campaign platform. Views only pay once they're submitted.
+- **Change posting frequency:** edit the `cron` lines in `.github/workflows/autoclipper.yml` (4 lines = 4 runs a day) and set `runs_per_day` in `config.yaml` to match.
+- **Check quality first (optional):** `python run.py preview -n 5` on your PC renders the next 5 Shorts into `output/` without uploading.
+
+## Telegram report example
+```
+🎬 AutoClipper · 29 Nov 18:37 IST
+✅ Posted: This is why X is the GOAT #shorts
+📺 Hype Clips Daily — 42 subs · 1,520 views · 12 videos
+📈 Clip views: 1,520 (+310 since last run) · ❤️ 88 · 12 Shorts posted
+🏆 Top Shorts  1. …  2. …  3. …
+📦 Queue: 9 clips ready (~1.5 days of posting)
+```
+
+## Troubleshooting
+| Telegram says | Fix |
+|---|---|
+| *Short(s) are stuck on PRIVATE* | Google locks uploads from unaudited API projects. Submit the free **"YouTube API Services – Audit and Quota Extension Form"**: "personal tool uploading my own edited Shorts to my own channel". Until it's approved, publish them manually in YouTube Studio → Content. |
+| *Could not read VOD … Sign in to confirm you're not a bot* | YouTube often blocks downloads from GitHub's servers. Use the campaign's **Twitch/Kick/Google Drive** links instead, or run `python run.py ci` on your own PC. |
+| *YouTube login expired/revoked* | Run `python run.py auth` again on your PC and paste the new `token.json` into the `YT_TOKEN_JSON` secret. Check that the app is **Published** (step 1.5). |
+| *daily upload limit reached* | YouTube caps uploads per day. Lower the number of runs. |
+| *No clips left to post* | Add new VOD links to `config.yaml`. |
+
+## Files
+| File | Purpose |
+|---|---|
+| `config.yaml` | campaigns, clip length, captions, upload settings |
+| `run.py` | commands: `ci`, `plan`, `post`, `stats`, `preview`, `auth`, `telegram-test` |
+| `clipper/highlights.py` | finds hype moments (loudness spikes + fast action) |
+| `clipper/edit.py`, `captions.py` | vertical edit, Whisper captions, title and credit |
+| `clipper/fetch.py` | downloads audio for analysis and only the needed clip sections |
+| `clipper/upload.py` | YouTube upload and statistics |
+| `clipper/telegram.py` | Telegram reports |
+| `autoclipper.db` | progress log, committed by the bot after every run |

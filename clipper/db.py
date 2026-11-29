@@ -1,0 +1,36 @@
+"""SQLite log of VODs, planned clips, uploads and views.
+On GitHub Actions this file is committed back to the repo after each run,
+so the next run knows what was already posted."""
+import sqlite3
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS vods (url TEXT PRIMARY KEY, campaign TEXT, done INTEGER DEFAULT 0,
+                                 attempts INTEGER DEFAULT 0, error TEXT, added TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS clips (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  campaign TEXT, vod_url TEXT, start REAL, end REAL, score REAL,
+  title TEXT, description TEXT, tags TEXT,
+  video_id TEXT, posted_at TEXT, fails INTEGER DEFAULT 0, error TEXT,
+  views INTEGER DEFAULT 0, likes INTEGER DEFAULT 0, comments INTEGER DEFAULT 0, privacy TEXT,
+  created TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+    con.executescript(SCHEMA)
+    return con
+
+
+def get_meta(con, key, default=None):
+    r = con.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return r["value"] if r else default
+
+
+def set_meta(con, key, value):
+    con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (key, str(value)))
+    con.commit()

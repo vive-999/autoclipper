@@ -1,0 +1,43 @@
+# ============================================================
+#  AutoClipper config — edit on GitHub, commit, and the next run picks it up
+# ============================================================
+
+# One entry per clipping campaign you've joined.
+# Only add streamers whose campaign / written permission allows clipping.
+campaigns:
+  - name: "example-campaign"          # any short name, used for folders
+    streamer: "StreamerName"          # shown as credit on every clip
+    sources:                          # VOD links the campaign gives you (YouTube/Twitch/Kick/Drive)
+      - "https://www.youtube.com/watch?v=XXXXXXXXXXX"
+    hashtags: ["#shorts", "#gaming"]  # add campaign-required tags here
+    title_templates:                  # {streamer} and {n} are filled in automatically
+      - "{streamer} couldn't believe this 😳"
+      - "{streamer}'s craziest moment"
+      - "This is why {streamer} is the GOAT"
+    description: |
+      Clip from {streamer}'s stream. All credit to {streamer}.
+      Clipped as part of an official clipping campaign.
+
+clips:
+  per_vod: 8              # how many highlights to pull from each VOD
+  min_seconds: 20         # Shorts must be under 60s; campaigns usually want 15-45s
+  max_seconds: 45
+  pre_roll: 8             # seconds kept before the peak moment (the build-up)
+  min_gap: 60             # seconds between two highlights (avoid duplicates)
+
+edit:
+  width: 1080
+  height: 1920
+  layout: "blur"          # "blur" = full gameplay on blurred background, "crop" = zoomed center crop
+  captions: true          # auto subtitles with Whisper
+  whisper_model: "small"  # tiny / base / small / medium  (bigger = better + slower)
+  language: null          # null = auto-detect, or "hi" / "en"
+  title_overlay: true     # big hook text at the top
+  font: "Arial"
+
+upload:
+  privacy: "public"       # public / unlisted / private
+  per_run: 1              # Shorts posted each time GitHub Actions runs
+  runs_per_day: 6         # keep in sync with the cron lines in .github/workflows/autoclipper.yml
+  category_id: "20"       # 20 = Gaming
+  made_for_kids: false

@@ -1,0 +1,7 @@
+client_secret*.json
+token.json
+vods/
+output/
+report.csv
+__pycache__/
+.env
