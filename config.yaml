@@ -67,6 +67,40 @@ campaigns:
       language: "en"
       title_overlay: true
 
+  # CarryMinati — said on stream that clipping his streams is allowed (keep proof + timestamp).
+  # Only CarryisLive STREAMS — not his main-channel roast videos or songs.
+  - name: carryminati
+    channel: viralhardin
+    enabled: true
+    streamer: "CarryMinati"
+    credit: "@CarryMinati"
+    sources:
+      - url: "https://www.youtube.com/watch?v=irNhWMG560k"   # CARRYMINATI PLAYS GTA VI (18 Nov 2026)
+        start: "5:00"                                       # skip the stream intro
+    hashtags: ["#carryminati", "#carryislive", "#gta6", "#shorts", "#viral", "#gaming"]
+    title_hashtags: ["#carryminati", "#gta6", "#shorts"]
+    title_templates:
+      - "Carry bhai ka GTA 6 mein ye moment 😂"
+      - "CarryMinati ko yakeen nahi hua 😳"
+      - "Bhai ye kya ho gaya Carry ke saath 💀"
+      - "Carry ka sabse funny GTA 6 reaction 🤣"
+      - "Isliye CarryMinati legend hai 🔥"
+      - "Carry vs GTA 6 police 😂"
+      - "Carry bhai full gussa mode 😤"
+    description: |
+      CarryMinati ke GTA 6 stream ka funniest moment! 😂
+      Full credit: @CarryMinati — watch the full stream on CarryisLive: https://www.youtube.com/@CarryisLive
+      Clipped from his live stream (Carry ne stream par clipping allow ki hai).
+      Roz naye viral gaming moments — Viral Har Din!
+    clips:
+      per_vod: 36           # long 9-hour stream → ~6 days of posts
+      min_seconds: 20
+      max_seconds: 50
+      pre_roll: 12          # more build-up so the joke makes sense
+      min_gap: 300          # spread clips across the stream
+    edit:
+      language: "hi"
+
   # Viral Har Din — Hindi streamers who gave you WRITTEN permission.
   # Copy this block for each streamer, add their VOD links, set enabled: true.
   - name: hindi-streamer-1

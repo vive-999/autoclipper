@@ -70,6 +70,30 @@ Go to **Actions** tab → enable workflows if asked → **AutoClipper → Run wo
 
 ---
 
+## Run on your PC (Windows)
+
+Useful when YouTube blocks downloads on GitHub, or when you want to check clips before posting.
+
+**One-time setup**
+```powershell
+winget install Gyan.FFmpeg          # then close and reopen PowerShell
+cd $HOME\autoclipper
+git pull
+pip install -r requirements.txt
+# optional: Telegram reports from your PC too (run once, then reopen PowerShell)
+setx TELEGRAM_BOT_TOKEN "your-bot-token"
+setx TELEGRAM_CHAT_ID "your-chat-id"
+```
+If PowerShell refuses to run scripts: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (answer Y).
+
+**Every time**
+```powershell
+cd $HOME\autoclipper
+.\run_local.ps1 preview    # renders the next 3 Shorts into .\output\ — watch them, nothing is posted
+.\run_local.ps1            # posts the next Short per channel + Telegram report
+```
+The script pulls progress from GitHub first and pushes it back after, so your PC and the GitHub schedule never post the same clip twice. The first run downloads the Whisper caption model (~500 MB) and the stream audio, so it takes longer.
+
 ## Daily use (5 min)
 - **Keep the queue full:** Telegram tells you how many days of clips are left. Add new VOD links to `config.yaml` when it gets low.
 - **Submit to the campaign within 30 minutes:** for campaign clips, Telegram shows ⏱ and the link. Paste it into Content Rewards from your phone. Views only pay once a clip is submitted.
