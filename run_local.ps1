@@ -1,4 +1,4 @@
-# AutoClipper — run on your own Windows PC.
+# AutoClipper - run on your own Windows PC.
 # Usage (PowerShell, inside the autoclipper folder):
 #   .\run_local.ps1            -> plan + post next Short(s) + Telegram report  (same as GitHub run)
 #   .\run_local.ps1 preview    -> render the next 3 Shorts into .\output\ WITHOUT posting
@@ -15,7 +15,7 @@ Write-Host "==> Syncing with GitHub..." -ForegroundColor Cyan
 git pull --rebase --autostash -q
 
 if (-not $env:TELEGRAM_BOT_TOKEN) {
-    Write-Host "(Telegram not set on this PC — report will only print here. See README 'Run on your PC'.)" -ForegroundColor Yellow
+    Write-Host "(Telegram not set on this PC - report will only print here. See README 'Run on your PC'.)" -ForegroundColor Yellow
 }
 
 if ($Command -eq "preview") {
