@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
 # columns added after the first release (added automatically to old databases)
 MIGRATIONS = {
-    "clips": {"channel": "TEXT", "credit": "TEXT", "hook": "TEXT"},
+    "clips": {"channel": "TEXT", "credit": "TEXT", "hook": "TEXT", "publish_at": "TEXT"},
 }
 
 

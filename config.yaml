@@ -125,6 +125,33 @@ campaigns:
     edit:
       language: "hi"
 
+  # Used by `schedule <link> --streamer "Name"` for any other Hindi streamer who allowed clipping.
+  - name: generic-hindi
+    channel: viralhardin
+    enabled: false          # no fixed sources; only used by the schedule command
+    local_only: true
+    streamer: "Streamer"
+    credit: "@{streamer}"
+    hashtags: ["#shorts", "#gaming", "#viral", "#hindigaming"]
+    title_hashtags: ["#shorts"]
+    title_templates:
+      - "{streamer} ka ye moment 😂"
+      - "{streamer} ko yakeen nahi hua 😳"
+      - "Bhai ye kya ho gaya {streamer} ke saath 💀"
+      - "{streamer} ka sabse funny reaction 🤣"
+      - "Isliye {streamer} legend hai 🔥"
+    description: |
+      {streamer} ke stream ka funniest moment! 😂 Full credit: {streamer}.
+      Clipped with permission. Roz naye viral gaming moments — Viral Har Din!
+    edit:
+      language: "hi"
+
+# ---------- YouTube native scheduling (`python run.py schedule <link>`) ----------
+schedule:
+  per_day: 10             # Shorts published per day (override: --per-day 6)
+  start: "09:00"          # first publish time each day (IST)  (override: --start 10:00)
+  end: "23:00"            # last publish time each day (IST)   (override: --end 22:00)
+
 # ---------- Defaults ----------
 clips:
   per_vod: 8              # highlights pulled from each VOD

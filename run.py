@@ -114,8 +114,10 @@ def add_clips(con, cfg, camp, vod_url, picks, streamer, offset=0.0):
     con.commit()
 
 
-def find_picks(cfg, camp, media: Path):
+def find_picks(cfg, camp, media: Path, per_vod=None):
     c = {**cfg["clips"], **(camp.get("clips") or {})}
+    if per_vod:
+        c["per_vod"] = per_vod
     return highlights.find(media, c["per_vod"], c["min_seconds"], c["max_seconds"],
                            c["pre_roll"], c["min_gap"])
 
@@ -130,25 +132,35 @@ def cmd_plan(con, cfg, report):
         if not runs_here(camp):
             continue
         for src in sources(camp):
-            key = f"{src['url']}#{src['start']:.0f}-{src['end'] or 0:.0f}"
-            row = con.execute("SELECT * FROM vods WHERE url=?", (key,)).fetchone()
-            if row and (row["done"] or row["attempts"] >= MAX_ATTEMPTS):
-                continue
-            con.execute("INSERT OR IGNORE INTO vods(url,campaign) VALUES(?,?)", (key, camp["name"]))
-            tmp = Path(tempfile.mkdtemp())
-            try:
-                print(f"plan: {camp['name']} {src['url']} [{src['start']:.0f}-{src['end'] or 'end'}]")
-                audio = fetch.audio_only(src["url"], tmp, src["start"], src["end"])
-                picks = find_picks(cfg, camp, audio)
-                add_clips(con, cfg, camp, src["url"], picks, src["streamer"], offset=src["start"])
-                con.execute("UPDATE vods SET done=1, error=NULL WHERE url=?", (key,))
-                report["planned"].append((src["streamer"], len(picks)))
-            except Exception as e:
-                con.execute("UPDATE vods SET attempts=attempts+1, error=? WHERE url=?", (str(e)[:500], key))
-                report["errors"].append(f"Could not read VOD {src['url']}: {str(e)[:200]}")
-            finally:
-                con.commit()
-                shutil.rmtree(tmp, ignore_errors=True)
+            plan_source(con, cfg, camp, src, report)
+
+
+def plan_source(con, cfg, camp, src, report, per_vod=None, force=False) -> int:
+    """Find highlights in one source and queue them. Returns number of clips queued."""
+    from clipper import fetch
+    key = f"{src['url']}#{src['start']:.0f}-{src['end'] or 0:.0f}"
+    row = con.execute("SELECT * FROM vods WHERE url=?", (key,)).fetchone()
+    if row and not force and (row["done"] or row["attempts"] >= MAX_ATTEMPTS):
+        return 0
+    con.execute("INSERT OR IGNORE INTO vods(url,campaign) VALUES(?,?)", (key, camp["name"]))
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        print(f"plan: {camp['name']} {src['url']} [{src['start']:.0f}-{src['end'] or 'end'}] "
+              "(downloading audio + finding highlights, can take a while)...")
+        audio = fetch.audio_only(src["url"], tmp, src["start"], src["end"])
+        picks = find_picks(cfg, camp, audio, per_vod)
+        add_clips(con, cfg, camp, src["url"], picks, src["streamer"], offset=src["start"])
+        con.execute("UPDATE vods SET done=1, error=NULL WHERE url=?", (key,))
+        report["planned"].append((src["streamer"], len(picks)))
+        print(f"found {len(picks)} highlights")
+        return len(picks)
+    except Exception as e:
+        con.execute("UPDATE vods SET attempts=attempts+1, error=? WHERE url=?", (str(e)[:500], key))
+        report["errors"].append(f"Could not read VOD {src['url']}: {str(e)[:200]}")
+        return 0
+    finally:
+        con.commit()
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- rendering
@@ -223,6 +235,112 @@ def cmd_post(con, cfg, report):
                 shutil.rmtree(tmp, ignore_errors=True)
 
 
+
+# ---------------------------------------------------------------- scheduling (YouTube native)
+def utc_iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_utc(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def day_slots(per_day: int, start: str, end: str) -> list[tuple[int, int]]:
+    """per_day evenly spaced (hour, minute) times between start and end (IST)."""
+    h1, m1 = map(int, start.split(":"))
+    h2, m2 = map(int, end.split(":"))
+    a, b = h1 * 60 + m1, h2 * 60 + m2
+    if per_day <= 1:
+        return [(h1, m1)]
+    step = (b - a) / (per_day - 1)
+    return [divmod(int(round(a + i * step)), 60) for i in range(per_day)]
+
+
+def next_publish_times(con, channel: str, count: int, per_day: int, start: str, end: str) -> list[str]:
+    """Free publish slots after now (+30 min) and after anything already scheduled on this channel."""
+    now = datetime.now(IST) + timedelta(minutes=30)
+    last = con.execute("SELECT MAX(publish_at) m FROM clips WHERE COALESCE(channel, ?) = ? AND publish_at IS NOT NULL",
+                       (channel, channel)).fetchone()["m"]
+    after = max(now, parse_utc(last).astimezone(IST)) if last else now
+    out, day = [], after.date()
+    times = day_slots(per_day, start, end)
+    while len(out) < count:
+        for h, m in times:
+            slot = datetime(day.year, day.month, day.day, h, m, tzinfo=IST)
+            if slot > after and len(out) < count:
+                out.append(utc_iso(slot))
+        day += timedelta(days=1)
+    return out
+
+
+def cmd_schedule(con, cfg, args, report):
+    from clipper import upload
+    camps = campaigns(cfg)
+    camp = camps.get(args.campaign) if args.campaign else None
+    if args.campaign and not camp:
+        sys.exit(f"--campaign must be one of {list(camps)}")
+    if not camp and args.streamer and "generic-hindi" in camps:
+        camp = camps["generic-hindi"]
+    if not camp:   # default: first enabled local campaign, else first enabled campaign
+        camp = next((c for c in cfg["campaigns"] if c.get("enabled", True) and c.get("local_only")), None) \
+            or next(c for c in cfg["campaigns"] if c.get("enabled", True))
+    ch_name = args.channel or channel_of(cfg, camp)
+    ch = channels(cfg)[ch_name]
+    sc = cfg.get("schedule", {})
+    per_day = args.per_day or int(sc.get("per_day", 10))
+    start, end = args.start or sc.get("start", "09:00"), args.end or sc.get("end", "23:00")
+
+    if args.url:
+        if not shutil.which("ffmpeg"):
+            sys.exit("ffmpeg not found — install it and reopen PowerShell (see README).")
+        streamer = args.streamer or camp["streamer"]
+        src = {"url": args.url.split("&t=")[0].split("?t=")[0], "start": secs(args.from_time),
+               "end": secs(args.to_time) or None, "streamer": streamer}
+        plan_source(con, cfg, camp, src, report, per_vod=args.clips, force=True)
+
+    rows = [r for r in pending(con, 10000, ch_name) if r["campaign"] == camp["name"] or not args.url]
+    if args.url:
+        rows = [r for r in rows if r["vod_url"] == src["url"]]
+    if args.limit:
+        rows = rows[:args.limit]
+    if not rows:
+        report["warnings"].append("Nothing to schedule (no new highlights found).")
+        return
+    rows = sorted(rows, key=lambda r: r["start"])   # keep the story order of the stream
+    slots = next_publish_times(con, ch_name, len(rows), per_day, start, end)
+    print(f"Scheduling {len(rows)} Shorts on {ch.get('label', ch_name)}: {per_day}/day between {start}-{end} IST")
+    yt = upload.service(ch)
+    done = []
+    for i, (row, slot) in enumerate(zip(rows, slots), 1):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            when = parse_utc(slot).astimezone(IST).strftime("%d %b %H:%M")
+            print(f"[{i}/{len(rows)}] rendering clip {row['id']} ({row['start']:.0f}-{row['end']:.0f}s) -> {when} IST")
+            video = render(cfg, row, tmp / f"clip_{row['id']}.mp4")
+            vid = upload.upload(yt, video, row["title"], row["description"],
+                                row["tags"].split(",") if row["tags"] else [], cfg["upload"], slot)
+            con.execute("UPDATE clips SET video_id=?, posted_at=?, publish_at=?, channel=?, error=NULL WHERE id=?",
+                        (vid, utc_iso(datetime.now(timezone.utc)), slot, ch_name, row["id"]))
+            con.commit()
+            done.append((vid, slot, row["title"]))
+            print(f"    scheduled https://youtube.com/shorts/{vid}")
+        except Exception as e:
+            con.execute("UPDATE clips SET fails=fails+1, error=? WHERE id=?", (str(e)[:500], row["id"]))
+            con.commit()
+            msg = str(e)
+            if "quotaExceeded" in msg or "uploadLimitExceeded" in msg or "rateLimitExceeded" in msg:
+                con.execute("UPDATE clips SET fails=fails-1 WHERE id=?", (row["id"],))  # not the clip's fault
+                con.commit()
+                left = len(rows) - len(done)
+                report["errors"].append(f"YouTube's daily upload limit reached after {len(done)} uploads. "
+                                        f"{left} clips are saved — run `.\\run_local.ps1 schedule` tomorrow to upload the rest.")
+                break
+            report["errors"].append(f"Clip {row['id']} failed: {msg[:200]}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    report["scheduled"] = {"channel": ch.get("label", ch_name), "items": done, "per_day": per_day}
+
+
 # ---------------------------------------------------------------- stats
 def cmd_stats(con, cfg, report):
     from clipper import upload
@@ -246,11 +364,13 @@ def cmd_stats(con, cfg, report):
         info = upload.channel(yt)
         info["key"] = ch_name
         report["channels"].append(info)
-        locked = sum(1 for d in data.values() if d["privacy"] == "private")
+        now_iso = utc_iso(datetime.now(timezone.utc))
+        locked = sum(1 for r in rows if (data.get(r["video_id"]) or {}).get("privacy") == "private"
+                     and (not r["publish_at"] or r["publish_at"] < now_iso))
         if locked and cfg["upload"].get("privacy", "public") != "private":
             report["warnings"].append(
-                f"{info.get('name', ch_name)}: {locked} Short(s) stuck on PRIVATE — Google locks uploads from "
-                "unaudited API projects. Submit the free audit form (README → Troubleshooting).")
+                f"{info.get('name', ch_name)}: {locked} Short(s) still PRIVATE after their publish time — Google locks "
+                "uploads from unaudited API projects. Submit the free audit form (README → Troubleshooting).")
 
 
 def build_message(con, cfg, report) -> str:
@@ -263,6 +383,17 @@ def build_message(con, cfg, report) -> str:
                      f"   <code>https://youtube.com/shorts/{p['vid']}</code>")
     for streamer, n in report["planned"]:
         L.append(f"🔎 Found {n} new highlights ({esc(streamer)})")
+    sch = report.get("scheduled")
+    if sch and sch["items"]:
+        first = parse_utc(sch["items"][0][1]).astimezone(IST).strftime("%d %b %H:%M")
+        last = parse_utc(sch["items"][-1][1]).astimezone(IST).strftime("%d %b %H:%M")
+        L.append(f"🗓 <b>Scheduled {len(sch['items'])} Shorts on {esc(sch['channel'])}</b> "
+                 f"({sch['per_day']}/day) — {first} → {last} IST")
+        for vid, slot, title in sch["items"][:12]:
+            t = parse_utc(slot).astimezone(IST).strftime("%d %b %H:%M")
+            L.append(f"   • {t} — <a href=\"https://youtube.com/shorts/{vid}\">{esc(title[:50])}</a>")
+        if len(sch["items"]) > 12:
+            L.append(f"   … and {len(sch['items']) - 12} more")
 
     prev = int(db.get_meta(con, "last_total_views", 0))
     for info in report.get("channels", []):
@@ -270,8 +401,21 @@ def build_message(con, cfg, report) -> str:
         t = con.execute("SELECT COUNT(*) n, COALESCE(SUM(views),0) v FROM clips "
                         "WHERE video_id IS NOT NULL AND COALESCE(channel, ?) = ?", (key, key)).fetchone()
         q = len(pending(con, 10000, key))
+        now_iso = utc_iso(datetime.now(timezone.utc))
+        up = con.execute("SELECT COUNT(*) n, MIN(publish_at) a, MAX(publish_at) b FROM clips "
+                         "WHERE COALESCE(channel, ?) = ? AND publish_at > ?", (key, key, now_iso)).fetchone()
+        live = con.execute("SELECT COUNT(*) FROM clips WHERE video_id IS NOT NULL AND COALESCE(channel, ?) = ? "
+                           "AND (publish_at IS NULL OR publish_at <= ?)", (key, key, now_iso)).fetchone()[0]
         L.append(f"\n📺 <b>{esc(info.get('name', key))}</b> — {info.get('subs', 0):,} subs · "
-                 f"{t['v']:,} clip views · {t['n']} Shorts · 📦 {q} queued")
+                 f"{t['v']:,} clip views · {live} Shorts live")
+        if up["n"]:
+            nxt = parse_utc(up["a"]).astimezone(IST).strftime("%d %b %H:%M")
+            end = parse_utc(up["b"]).astimezone(IST).strftime("%d %b")
+            L.append(f"   🗓 {up['n']} scheduled · next {nxt} · runs until {end}")
+            if parse_utc(up["b"]) - datetime.now(timezone.utc) < timedelta(days=1):
+                L.append("   👉 Schedule ends within a day — run `.\\run_local.ps1 schedule <new stream link>`")
+        elif q:
+            L.append(f"   📦 {q} clips waiting to be scheduled/posted")
 
     tot = con.execute("SELECT COALESCE(SUM(views),0) v FROM clips WHERE video_id IS NOT NULL").fetchone()["v"]
     db.set_meta(con, "last_total_views", tot)
@@ -333,7 +477,16 @@ def cmd_telegram_test():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["ci", "plan", "post", "stats", "preview", "auth", "telegram-test"])
+    p.add_argument("command", choices=["ci", "plan", "post", "stats", "preview", "auth", "telegram-test", "schedule"])
+    p.add_argument("url", nargs="?", help="(schedule) stream/video link to clip")
+    p.add_argument("--per-day", type=int, help="(schedule) Shorts published per day (default from config, 10)")
+    p.add_argument("--clips", type=int, help="(schedule) max clips to take from this link (default from campaign)")
+    p.add_argument("--limit", type=int, help="(schedule) upload at most this many now")
+    p.add_argument("--start", help="(schedule) first publish time of the day, IST, e.g. 09:00")
+    p.add_argument("--end", help="(schedule) last publish time of the day, IST, e.g. 23:00")
+    p.add_argument("--streamer", help="(schedule) streamer name for titles/credit (default from campaign)")
+    p.add_argument("--from", dest="from_time", help="(schedule) only clip from this time in the stream, e.g. 5:00")
+    p.add_argument("--to", dest="to_time", help="(schedule) only clip until this time, e.g. 3:30:00")
     p.add_argument("--file")
     p.add_argument("--campaign")
     p.add_argument("--channel", help="channel key from config.yaml (for auth)")
@@ -361,12 +514,27 @@ def main():
         return cmd_preview(con, cfg, args)
 
     report = {"posted": [], "planned": [], "warnings": [], "errors": [], "channels": []}
+    if args.command == "schedule":
+        try:
+            cmd_schedule(con, cfg, args, report)
+        except SystemExit:
+            raise
+        except Exception as e:
+            traceback.print_exc()
+            report["errors"].append(f"schedule: {str(e)[:300]}")
+        try:
+            cmd_stats(con, cfg, report)
+        except Exception as e:
+            report["warnings"].append(f"stats: {str(e)[:200]}")
+        msg = build_message(con, cfg, report)
+        print(msg)
+        telegram.send(msg)
+        return
     steps = {"ci": [cmd_plan, cmd_post, cmd_stats], "plan": [cmd_plan],
              "post": [cmd_post], "stats": [cmd_stats]}[args.command]
     if args.command in ("ci", "plan") and not any(campaign_active(c) and runs_here(c) for c in cfg["campaigns"]):
-        if ON_GITHUB and any(campaign_active(c) for c in cfg["campaigns"]):
-            return print("GitHub: all active campaigns are local_only (YouTube sources) — they run from your PC. Nothing to do here.")
-        report["warnings"].append("No active campaign with VOD links in config.yaml yet.")
+        if not any(campaign_active(c) for c in cfg["campaigns"]):
+            report["warnings"].append("No active campaign with VOD links in config.yaml yet.")
     for step in steps:
         try:
             step(con, cfg, report)

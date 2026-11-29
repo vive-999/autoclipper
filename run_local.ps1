@@ -1,14 +1,18 @@
 # AutoClipper - run on your own Windows PC.
 # Usage (PowerShell, inside the autoclipper folder):
-#   .\run_local.ps1            -> plan + post next Short(s) + Telegram report  (same as GitHub run)
-#   .\run_local.ps1 preview    -> render the next 3 Shorts into .\output\ WITHOUT posting
-#   .\run_local.ps1 plan       -> only find highlights
+#   .\run_local.ps1 schedule <link>                 -> clip a stream and schedule all Shorts on YouTube (10/day)
+#   .\run_local.ps1 schedule <link> --per-day 6     -> same, 6 per day
+#   .\run_local.ps1 schedule <link> --clips 50      -> take up to 50 clips from that stream
+#   .\run_local.ps1 schedule                        -> upload clips left over (e.g. after a daily upload limit)
+#   .\run_local.ps1 preview                         -> render the next 3 Shorts into .\output\ WITHOUT posting
+#   .\run_local.ps1                                 -> post next Short now + Telegram report
 #
 # It pulls the latest progress from GitHub first and pushes it back afterwards,
-# so your PC and the GitHub schedule never post the same clip twice.
+# so your PC and GitHub always agree on what was already posted.
 
-param([string]$Command = "ci")
-$ErrorActionPreference = "Stop"
+$Command = "ci"
+$Rest = @()
+if ($args.Count -gt 0) { $Command = $args[0]; if ($args.Count -gt 1) { $Rest = $args[1..($args.Count - 1)] } }
 Set-Location $PSScriptRoot
 
 Write-Host "==> Syncing with GitHub..." -ForegroundColor Cyan
@@ -19,18 +23,18 @@ if (-not $env:TELEGRAM_BOT_TOKEN) {
 }
 
 if ($Command -eq "preview") {
-    python run.py preview -n 3
+    python run.py preview -n 3 @Rest
     Write-Host "==> Open the output folder to watch the Shorts." -ForegroundColor Green
     explorer.exe (Join-Path $PSScriptRoot "output")
 } else {
-    python run.py $Command
+    python run.py $Command @Rest
 }
 
 Write-Host "==> Saving progress to GitHub..." -ForegroundColor Cyan
 git add autoclipper.db
 git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) {
-    git commit -q -m "Local run $(Get-Date -Format 'yyyy-MM-dd HH:mm') IST"
+    git commit -q -m "Local $Command $(Get-Date -Format 'yyyy-MM-dd HH:mm') IST"
     git pull --rebase -q -X theirs
     git push -q
     Write-Host "==> Done and synced." -ForegroundColor Green

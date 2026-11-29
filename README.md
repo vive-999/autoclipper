@@ -70,6 +70,29 @@ Go to **Actions** tab → enable workflows if asked → **AutoClipper → Run wo
 
 ---
 
+## Paste a link → clip → schedule on YouTube (recommended for YouTube streams)
+
+YouTube blocks downloads on GitHub's servers, so for YouTube streams your PC does the clipping once and
+**YouTube itself publishes the Shorts on schedule** (PC can be off afterwards). GitHub keeps sending Telegram stats.
+
+```powershell
+cd $HOME\autoclipper
+.\run_local.ps1 schedule "https://www.youtube.com/watch?v=VIDEO_ID"
+```
+
+| Option | What it does | Example |
+|---|---|---|
+| `--per-day N` | Shorts published per day (default 10, from `config.yaml → schedule`) | `--per-day 6` |
+| `--clips N` | max clips taken from this stream | `--clips 50` |
+| `--start HH:MM` / `--end HH:MM` | daily publishing window, IST (default 09:00–23:00) | `--start 10:00 --end 22:30` |
+| `--from T` / `--to T` | only clip part of the stream | `--from 5:00 --to 4:30:00` |
+| `--streamer "Name"` | another streamer who allowed clipping (uses generic Hindi titles) | `--streamer "Mythpat"` |
+| `--campaign NAME` | use a specific campaign's titles/hashtags from config | `--campaign carryminati` |
+| `--limit N` | upload only N now | `--limit 10` |
+
+New links are scheduled **after** whatever is already scheduled, so you can paste the next stream any time.
+If YouTube's daily upload limit stops it halfway, run `.\run_local.ps1 schedule` (no link) the next day to upload the rest.
+
 ## Run on your PC (Windows)
 
 Useful when YouTube blocks downloads on GitHub, or when you want to check clips before posting.
