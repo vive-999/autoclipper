@@ -286,7 +286,19 @@ def cmd_preview(con, cfg, args):
         camp = campaigns(cfg).get(args.campaign) or sys.exit(f"--campaign must be one of {list(campaigns(cfg))}")
         path = Path(args.file).resolve()
         add_clips(con, cfg, camp, f"file://{path}", find_picks(cfg, camp, path), camp["streamer"])
-    for row in pending(con, args.n, campaign=args.campaign):
+    else:
+        # find highlights in any new VODs first, so there is something to preview
+        report = {"posted": [], "planned": [], "warnings": [], "errors": [], "channels": []}
+        cmd_plan(con, cfg, report)
+        for streamer, n in report["planned"]:
+            print(f"found {n} highlights ({streamer})")
+        for e in report["errors"]:
+            print(f"ERROR: {e}")
+    rows = pending(con, args.n, campaign=args.campaign)
+    if not rows:
+        print("No clips queued. If an ERROR is shown above, send it to Claude.")
+        return
+    for row in rows:
         out = OUT / f"clip_{row['id']}.mp4"
         if not out.exists():
             print(f"rendering {out.name} ({row['start']:.0f}-{row['end']:.0f}s) {row['title']}")
