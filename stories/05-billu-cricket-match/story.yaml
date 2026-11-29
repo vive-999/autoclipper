@@ -1,0 +1,16 @@
+# Generate one clip per scene (paste the 'prompt' into Dreamina / Kling / any AI video tool),
+# save them in THIS folder as 1.mp4, 2.mp4, 3.mp4 ... then run:  .\run_local.ps1 story stories\05-billu-cricket-match --preview
+title: Billu ne gully cricket mein last ball pe chakka maara 🏏😱
+hook: Last ball, 6 run chahiye 😳
+description: 'Gully cricket ka final... 1 ball, 6 run... batting pe Billu 🏏 Commentary: Moti bhai 🐶'
+scenes:
+- caption: Gully cricket final 🏏 1 ball, 6 run chahiye
+  prompt: a narrow Indian street turned into a cricket pitch with chalk stumps on a wall, a crowd of dogs and cats watching from steps, evening light, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Batting pe — Billu 😎
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest wearing a tiny cricket helmet holding a small cricket bat in a batting stance on an Indian street, determined face, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Bowling — Tommy ki fast ball 🔥
+  prompt: a golden retriever running in to bowl a tennis ball on a narrow Indian street, dramatic low angle, dust flying, photorealistic, cinematic, vertical 9:16
+- caption: CHAKKA!!! 🚀
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest swinging a cricket bat and hitting a tennis ball high into the sky over the rooftops, slow motion, crowd of animals jumping, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Ball gayi Sharma uncle ki khidki mein 💀🏃
+  prompt: all the cats and dogs including a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest running away down an Indian street, an angry uncle leaning out of a broken window holding a tennis ball, comedic, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail

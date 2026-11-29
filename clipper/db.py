@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS clips (
   created TEXT DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS stories (slug TEXT PRIMARY KEY, title TEXT, channel TEXT, video_id TEXT,
+                                    publish_at TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
 """
 
 # columns added after the first release (added automatically to old databases)

@@ -78,18 +78,20 @@ def drive_service(ch: dict | None = None):
 
 
 def upload(yt, path: Path, title: str, description: str, tags: list[str], cfg: dict,
-           publish_at: str | None = None) -> str:
+           publish_at: str | None = None, synthetic: bool = False, category: str | None = None) -> str:
     """Upload a video. With publish_at (UTC ISO 'YYYY-MM-DDTHH:MM:SSZ') it is uploaded as private
     and YouTube publishes it automatically at that time."""
     body = {
         "snippet": {"title": title[:100], "description": description[:5000],
                     "tags": [t.lstrip("#") for t in tags][:15],
-                    "categoryId": str(cfg.get("category_id", "20"))},
+                    "categoryId": str(category or cfg.get("category_id", "20"))},
         "status": {"privacyStatus": cfg.get("privacy", "public"),
                    "selfDeclaredMadeForKids": bool(cfg.get("made_for_kids", False))},
     }
     if publish_at:
         body["status"].update(privacyStatus="private", publishAt=publish_at)
+    if synthetic:   # YouTube's "altered or synthetic content" disclosure for realistic AI video
+        body["status"]["containsSyntheticMedia"] = True
     req = yt.videos().insert(part="snippet,status", body=body,
                              media_body=MediaFileUpload(str(path), chunksize=-1, resumable=True))
     resp = None

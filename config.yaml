@@ -157,6 +157,15 @@ schedule:
   start: "09:00"          # first publish time each day (IST)  (override: --start 10:00)
   end: "23:00"            # last publish time each day (IST)   (override: --end 22:00)
 
+# ---------- AI pet stories (`python run.py story`) ----------
+stories:
+  channel: viralhardin    # change to another channel key to post stories elsewhere
+  category_id: "15"       # Pets & Animals
+  hashtags: ["#shorts", "#aicat", "#catstory", "#billi", "#funnycats", "#aistory", "#viral"]
+  footer: |
+    Ye kahani AI se banayi gayi hai (fictional). This story is AI-generated.
+    Roz nayi kahani — Viral Har Din!
+
 # ---------- Defaults ----------
 clips:
   per_vod: 8              # highlights pulled from each VOD

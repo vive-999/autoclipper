@@ -6,3 +6,7 @@ report.csv
 __pycache__/
 .env
 autoclipper_log.txt
+stories/*/*.mp4
+stories/*/*.mov
+stories/*/*.webm
+stories/*/*.mp3

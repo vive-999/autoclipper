@@ -411,8 +411,9 @@ def next_publish_times(con, channel: str, count: int, per_day: int, start: str, 
     every=N  -> one Short every N minutes (inside the daily start-end window)."""
     lead = timedelta(minutes=every if every else 30)
     now = datetime.now(IST) + timedelta(minutes=15)
-    last = con.execute("SELECT MAX(publish_at) m FROM clips WHERE COALESCE(channel, ?) = ? AND publish_at IS NOT NULL",
-                       (channel, channel)).fetchone()["m"]
+    last = con.execute("SELECT MAX(m) m FROM (SELECT MAX(publish_at) m FROM clips WHERE COALESCE(channel, ?) = ? "
+                       "UNION ALL SELECT MAX(publish_at) FROM stories WHERE channel = ?)",
+                       (channel, channel, channel)).fetchone()["m"]
     after = max(now, parse_utc(last).astimezone(IST) + (lead if every else timedelta(0))) if last else now
     if every:
         h1, m1 = map(int, start.split(":"))
@@ -523,6 +524,82 @@ def cmd_schedule(con, cfg, args, report):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     report["scheduled"] = {"channel": ch.get("label", ch_name), "items": done,
+                           "per_day": f"every {args.every} min" if args.every else f"{per_day}/day"}
+
+
+# ---------------------------------------------------------------- AI pet stories (clips you generate)
+def cmd_story(con, cfg, args, report):
+    from clipper import story, upload
+    target = Path(args.url or "stories")
+    folders = [target] if (target / "story.yaml").exists() else sorted(
+        p for p in target.iterdir() if (p / "story.yaml").exists()) if target.exists() else []
+    if not folders:
+        sys.exit(f"No story folders found in {target}. Each story needs a story.yaml (see stories/README.md).")
+    posted = {r["slug"] for r in con.execute("SELECT slug FROM stories WHERE video_id IS NOT NULL")}
+    ready = []
+    for f in folders:
+        if f.name in posted and not args.preview:
+            continue
+        miss = story.missing(f)
+        if miss:
+            print(f"- {f.name}: waiting for clips {', '.join(map(str, miss))}.mp4")
+            continue
+        ready.append(f)
+    if args.limit:
+        ready = ready[:args.limit]
+    if not ready:
+        report["warnings"].append("No stories ready — generate the scene clips and save them as 1.mp4, 2.mp4 … "
+                                  "inside the story folder.")
+        return
+    if args.preview:
+        OUT.mkdir(exist_ok=True)
+        for f in ready:
+            out = OUT / f"story_{f.name}.mp4"
+            print(f"building {out.name} ...")
+            story.build(f, out, cfg["edit"].get("font", "Arial"))
+        print(f"done — check the {OUT} folder")
+        if os.name == "nt":
+            os.startfile(OUT)
+        return
+
+    scfg = cfg.get("stories", {})
+    ch_name = args.channel or scfg.get("channel") or next(iter(channels(cfg)))
+    ch = channels(cfg)[ch_name]
+    sc = cfg.get("schedule", {})
+    per_day = args.per_day or int(sc.get("per_day", 10))
+    start, end = args.start or sc.get("start", "09:00"), args.end or sc.get("end", "23:00")
+    yt = upload.service(ch)
+    info = upload.channel(yt)
+    if not info:
+        report["errors"].append(f"YouTube login for '{ch_name}' has no channel — run `python run.py auth --channel {ch_name}`.")
+        return
+    slots = next_publish_times(con, ch_name, len(ready), per_day, start, end, args.every)
+    done = []
+    for f, slot in zip(ready, slots):
+        st = story.load(f)
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            when = parse_utc(slot).astimezone(IST).strftime("%d %b %H:%M")
+            print(f"story {f.name}: building -> {when} IST")
+            video = story.build(f, tmp / f"{f.name}.mp4", cfg["edit"].get("font", "Arial"))
+            tags = st.get("hashtags") or scfg.get("hashtags", ["#shorts"])
+            title = f"{st['title']} #shorts" if "#shorts" not in st["title"].lower() else st["title"]
+            desc = (st.get("description", "").strip() + "\n\n" +
+                    scfg.get("footer", "This story is AI-generated (fictional).").strip() + "\n\n" + " ".join(tags))
+            vid = upload.upload(yt, video, title, desc, tags, cfg["upload"], slot, synthetic=True,
+                                category=str(st.get("category", scfg.get("category_id", "15"))))
+            con.execute("INSERT OR REPLACE INTO stories(slug,title,channel,video_id,publish_at) VALUES(?,?,?,?,?)",
+                        (f.name, st["title"], ch_name, vid, slot))
+            con.commit()
+            done.append((vid, slot, st["title"]))
+            print(f"    scheduled https://youtube.com/shorts/{vid}")
+        except Exception as e:
+            report["errors"].append(f"Story {f.name} failed: {str(e)[:200]}")
+            if "quotaExceeded" in str(e) or "uploadLimitExceeded" in str(e):
+                break
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    report["scheduled"] = {"channel": info["name"], "items": done,
                            "per_day": f"every {args.every} min" if args.every else f"{per_day}/day"}
 
 
@@ -680,8 +757,9 @@ def cmd_telegram_test():
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["ci", "plan", "post", "stats", "preview", "auth", "telegram-test",
-                                        "schedule", "instagram"])
-    p.add_argument("url", nargs="?", help="(schedule) stream/video link to clip")
+                                        "schedule", "instagram", "story"])
+    p.add_argument("url", nargs="?", help="(schedule) stream/video link to clip; (story) story folder or stories dir")
+    p.add_argument("--preview", action="store_true", help="(story) build into output/ without uploading")
     p.add_argument("--per-day", type=int, help="(schedule) Shorts published per day (default from config, 10)")
     p.add_argument("--every", type=int, help="(schedule) publish one Short every N minutes, e.g. --every 30")
     p.add_argument("--clips", type=int, help="(schedule) max clips to take from this link (default from campaign)")
@@ -716,11 +794,17 @@ def main():
     con = db.connect(ROOT / "autoclipper.db")
     if args.command == "preview":
         return cmd_preview(con, cfg, args)
+    if args.command == "story" and args.preview:
+        rep = {"warnings": [], "errors": []}
+        cmd_story(con, cfg, args, rep)
+        for w in rep["warnings"] + rep["errors"]:
+            print(w)
+        return
 
     report = {"posted": [], "planned": [], "warnings": [], "errors": [], "channels": []}
-    if args.command == "schedule":
+    if args.command in ("schedule", "story"):
         try:
-            cmd_schedule(con, cfg, args, report)
+            (cmd_schedule if args.command == "schedule" else cmd_story)(con, cfg, args, report)
         except SystemExit:
             raise
         except Exception as e:

@@ -1,0 +1,16 @@
+# Generate one clip per scene (paste the 'prompt' into Dreamina / Kling / any AI video tool),
+# save them in THIS folder as 1.mp4, 2.mp4, 3.mp4 ... then run:  .\run_local.ps1 story stories\04-billu-ninja-samosa --preview
+title: Billu ninja ne samosa bacha liya 🥷🔥
+hook: Samosa chor vs Billu ninja 😳
+description: Kauwa samosa le ke bhaag raha tha... phir aaya Billu ninja 🥷 Ending miss mat karna 😂
+scenes:
+- caption: Dadi ne garam samosa banaye 🥟
+  prompt: a plate of hot golden Indian samosas with steam rising on a balcony railing of an old Indian house, sunny afternoon, photorealistic, cinematic lighting, vertical 9:16
+- caption: Aur aa gaya samosa chor kauwa 🐦‍⬛
+  prompt: a sneaky black crow landing on a balcony railing next to a plate of samosas, looking around suspiciously, photorealistic, cinematic, vertical 9:16
+- caption: Lekin Billu ninja ready tha 🥷
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest wearing a small black ninja headband, crouched dramatically on a rooftop ledge, wind blowing, epic movie shot, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Ek jump... aur samosa wapas 🔥
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest with a ninja headband leaping gracefully through the air between rooftops catching a samosa mid-air, slow motion, the crow flapping away surprised, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Hero ka reward — pehla samosa 😋
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest with a ninja headband sitting proudly next to a smiling Indian grandmother on a balcony, a plate of samosas between them, warm golden light, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail

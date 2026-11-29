@@ -118,6 +118,14 @@ The token lasts 60 days. AutoClipper refreshes it weekly and Telegram warns you 
 Instagram allows up to 100 API posts per 24 hours, so 10 a day is fine.
 Turn Instagram off: `config.yaml → channels → viralhardin → instagram → enabled: false`.
 
+## AI pet stories (`story` command)
+See `stories/README.md`. Generate the 5 scene clips per story in Kling AI / Dreamina, save them as `1.mp4`…`5.mp4`
+in the story folder, then:
+```powershell
+.\run_local.ps1 story stories\01-billu-ka-interview --preview   # build into output\, no upload
+.\run_local.ps1 story --every 30                                 # schedule every ready story, 30 min apart
+```
+
 ## Run on your PC (Windows)
 
 Useful when YouTube blocks downloads on GitHub, or when you want to check clips before posting.

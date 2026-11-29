@@ -1,0 +1,16 @@
+# Generate one clip per scene (paste the 'prompt' into Dreamina / Kling / any AI video tool),
+# save them in THIS folder as 1.mp4, 2.mp4, 3.mp4 ... then run:  .\run_local.ps1 story stories\02-billu-ki-chai-tapri --preview
+title: Billu ki chai tapri pe dogs ki line lag gayi ☕😂
+hook: Mumbai ka sabse viral chai wala 😳
+description: Billu ne baarish mein chai ki tapri khol di... aur poore mohalle ke dogs line mein aa gaye ☕🐶
+scenes:
+- caption: Baarish ka mausam... Billu ne tapri khol di ☕
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest standing behind a small roadside Indian tea stall in the rain in Mumbai, steam rising from a kettle, warm yellow light, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Pehla customer — Moti bhai 🐕
+  prompt: a wet brown street dog with a red collar walking up to a small roadside tea stall in the rain, looking hopeful, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Style mein chai pour 🔥
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest pouring tea from high above into a small glass cup with a long stream, Indian street-style tea pour, slow motion, rain in the background, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Ek sip... aur Moti bhai emotional ho gaye 🥹
+  prompt: a brown street dog with a red collar sipping tea from a small glass, eyes closing happily, rain falling, cozy tea stall light, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Ab poore mohalle ke dogs line mein hain 😂
+  prompt: a long line of many different dogs waiting patiently in the rain outside a small roadside tea stall run by a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest, wide shot, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail

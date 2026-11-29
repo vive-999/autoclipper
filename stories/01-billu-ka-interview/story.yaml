@@ -1,0 +1,16 @@
+# Generate one clip per scene (paste the 'prompt' into Dreamina / Kling / any AI video tool),
+# save them in THIS folder as 1.mp4, 2.mp4, 3.mp4 ... then run:  .\run_local.ps1 story stories\01-billu-ka-interview --preview
+title: Billu gaya job interview dene 😂 Dog HR ne kya bola?
+hook: Billu ka pehla job interview 😳
+description: Billu billi ko chahiye thi naukri... par Dog HR ne jo position di, wo dekh ke hasi nahi rukegi 😂
+scenes:
+- caption: Billu aaj naukri dhundhne nikla hai 💼
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest, wearing a tiny blue shirt and tie, walking upright into a modern glass office lobby in Mumbai holding a small file, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Interview le raha hai... Sharma ji ka Labrador 🐶
+  prompt: a serious golden Labrador wearing reading glasses and a suit sitting behind an office desk with papers, looking at the camera like an HR manager, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: '"Experience kitna hai?" — "8 saal sone ka" 😴'
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest in a tiny shirt and tie sitting on an office chair across a desk, confidently nodding, the Labrador in glasses raising an eyebrow, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Billu interview mein hi so gaya 💀
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest in a tiny shirt and tie curled up asleep on top of the office desk on a pile of papers, the Labrador in glasses staring in shock, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: 'Result: Head of Naps 🏆 Salary: unlimited fish'
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest proudly sitting in a big leather boss chair in a corner office with a gold nameplate on the desk, a bowl of fish beside him, office workers clapping, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail

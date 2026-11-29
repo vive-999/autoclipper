@@ -1,0 +1,16 @@
+# Generate one clip per scene (paste the 'prompt' into Dreamina / Kling / any AI video tool),
+# save them in THIS folder as 1.mp4, 2.mp4, 3.mp4 ... then run:  .\run_local.ps1 story stories\03-tommy-auto-wala --preview
+title: 'Tommy auto wala: "Meter se hi chalega" 🛺😂'
+hook: Mumbai mein dog auto chala raha hai 😳
+description: Billu ko ghar jaana tha... auto wala nikla Tommy 🐶🛺 Meter ka scene dekh lo 😂
+scenes:
+- caption: Billu ko ghar jaana hai, auto chahiye 🛺
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest standing on a busy Mumbai street raising one paw to stop a yellow and black auto rickshaw, evening traffic, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Driver nikla... Tommy 🐶
+  prompt: a cheerful golden retriever wearing a khaki driver uniform sitting in the driver seat of a yellow and black Indian auto rickshaw, paws on the handlebar, looking at the camera, photorealistic, cinematic lighting, vertical 9:16
+- caption: '"Bhaiya Bandra chaloge?" — "Meter se hi chalega" 😤'
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest talking to a golden retriever auto rickshaw driver through the side of the auto, the dog pointing at the meter with his paw, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: Tommy ne full speed pakad li 💨
+  prompt: a golden retriever in khaki uniform driving a yellow auto rickshaw fast through Mumbai traffic with a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest in the back seat holding on with fur blowing in the wind, motion blur, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
+- caption: 'Meter: 2 biscuit 🍪 Billu: "Change nahi hai" 💀'
+  prompt: a fluffy orange tabby cat named Billu with big green eyes and a small white patch on his chest in the back of an auto rickshaw handing two biscuits to a golden retriever driver, the dog looking at them suspiciously, photorealistic, cinematic lighting, vertical 9:16, shallow depth of field, natural fur detail
