@@ -25,6 +25,23 @@ from pathlib import Path
 
 import yaml
 
+
+def _find_ffmpeg():
+    """Windows: if ffmpeg isn't on PATH, look where winget / C:\\ffmpeg put it and add it for this run."""
+    if shutil.which("ffmpeg") or os.name != "nt":
+        return
+    roots = [Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages",
+             Path("C:/ffmpeg"), Path("C:/Program Files/ffmpeg")]
+    for root in roots:
+        if root.exists():
+            hit = next(root.rglob("ffmpeg.exe"), None)
+            if hit:
+                os.environ["PATH"] = str(hit.parent) + os.pathsep + os.environ.get("PATH", "")
+                return
+
+
+_find_ffmpeg()
+
 from clipper import db, edit, highlights, telegram
 from clipper.telegram import esc
 
