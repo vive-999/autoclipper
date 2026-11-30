@@ -820,7 +820,7 @@ def build_message(con, cfg, report) -> str:
             end = parse_utc(up["b"]).astimezone(IST).strftime("%d %b")
             L.append(f"   🗓 {up['n']} scheduled · next {nxt} · runs until {end}")
             if parse_utc(up["b"]) - datetime.now(timezone.utc) < timedelta(days=1):
-                L.append("   👉 Schedule ends within a day — run `.\\run_local.ps1 schedule <new stream link>`")
+                L.append("   👉 Schedule ends within a day — run <code>.\\run_local.ps1 schedule &lt;new stream link&gt;</code>")
         elif q:
             L.append(f"   📦 {q} clips waiting to be scheduled/posted")
 

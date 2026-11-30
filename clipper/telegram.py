@@ -21,10 +21,21 @@ def send(text: str) -> bool:
     if not (chat and os.environ.get("TELEGRAM_BOT_TOKEN")):
         print("[telegram not configured]\n" + text)
         return False
+    ok = True
     for i in range(0, len(text), 4000):  # Telegram limit 4096 chars
-        _call("sendMessage", chat_id=chat, text=text[i:i + 4000], parse_mode="HTML",
-              disable_web_page_preview="true")
-    return True
+        part = text[i:i + 4000]
+        try:
+            _call("sendMessage", chat_id=chat, text=part, parse_mode="HTML", disable_web_page_preview="true")
+        except Exception as e:
+            print(f"[telegram] HTML send failed ({e}); retrying as plain text")
+            try:   # never let a formatting problem crash the run
+                import re
+                plain = re.sub(r"<[^>]+>", "", part).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+                _call("sendMessage", chat_id=chat, text=plain, disable_web_page_preview="true")
+            except Exception as e2:
+                print(f"[telegram] send failed: {e2}")
+                ok = False
+    return ok
 
 
 def find_chat_ids() -> list[tuple[str, str]]:
