@@ -6,7 +6,7 @@
 #   .\run_local.ps1 schedule <link> --clips 4 --every 30  -> 4 clips, one every 30 minutes
 #   .\run_local.ps1 schedule                        -> upload clips left over (e.g. after a daily upload limit)
 #   .\run_local.ps1 preview                         -> render the next 3 Shorts into .\output\ WITHOUT posting
-#   .\run_local.ps1 queue                           -> take next link from links.txt (12 clips over 24h)
+#   .\run_local.ps1 schedule <link> --clips 12 --spread 24  -> 12 clips spread over 24h at random times
 #   .\run_local.ps1                                 -> post next Short now + Telegram report
 #
 # It pulls the latest progress from GitHub first and pushes it back afterwards,
@@ -33,7 +33,7 @@ if ($Command -eq "preview") {
 }
 
 Write-Host "==> Saving progress to GitHub..." -ForegroundColor Cyan
-git add autoclipper.db links.txt links_done.txt
+git add autoclipper.db
 git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) {
     git commit -q -m "Local $Command $(Get-Date -Format 'yyyy-MM-dd HH:mm') IST"

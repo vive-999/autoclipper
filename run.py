@@ -541,6 +541,8 @@ def cmd_schedule(con, cfg, args, report):
         report["warnings"].append("Nothing to schedule (no new highlights found).")
         return
     rows = sorted(rows, key=lambda r: r["start"])   # keep the story order of the stream
+    if getattr(args, "spread", None):
+        args.slots = spread_slots(con, ch_name, len(rows), args.spread, args.jitter)
     slots = getattr(args, "slots", None) or next_publish_times(con, ch_name, len(rows), per_day, start, end, args.every)
     rows = rows[:len(slots)]
     yt = upload.service(ch)
@@ -552,7 +554,7 @@ def cmd_schedule(con, cfg, args, report):
             "account (e.g. raj.viveknew999) / the channel itself. Nothing was rendered; your clips are saved.")
         return
     print(f"Logged in as channel: {info['name']}")
-    plan = ("queue slots (random times)" if getattr(args, "slots", None)
+    plan = (f"spread over {args.spread:g}h at random times" if getattr(args, "spread", None)
             else f"one every {args.every} min" if args.every else f"{per_day}/day")
     print(f"Scheduling {len(rows)} Shorts on {info['name']}: {plan} between {start}-{end} IST")
     done = []
@@ -590,7 +592,8 @@ def cmd_schedule(con, cfg, args, report):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     report["scheduled"] = {"channel": ch.get("label", ch_name), "items": done,
-                           "per_day": f"every {args.every} min" if args.every else f"{per_day}/day"}
+                           "per_day": (f"spread over {args.spread:g}h" if getattr(args, "spread", None)
+                                       else f"every {args.every} min" if args.every else f"{per_day}/day")}
 
 
 # ---------------------------------------------------------------- AI pet stories (clips you generate)
@@ -669,90 +672,25 @@ def cmd_story(con, cfg, args, report):
                            "per_day": f"every {args.every} min" if args.every else f"{per_day}/day"}
 
 
-# ---------------------------------------------------------------- link queue (links.txt)
-def _git(*a):
-    try:
-        return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, timeout=120)
-    except Exception:
-        return None
-
-
-def _links(path: Path) -> list[str]:
-    if not path.exists():
-        return []
-    return [l.strip() for l in path.read_text(encoding="utf-8").splitlines()
-            if l.strip() and not l.strip().startswith("#")]
-
-
-def sync_links(q: dict) -> None:
-    """Pull your latest links.txt from GitHub, remove links already done, push the cleaned file."""
-    path, done_path = ROOT / q.get("file", "links.txt"), ROOT / q.get("done_file", "links_done.txt")
-    _git("pull", "--rebase", "--autostash", "-q")
-    if not path.exists():
-        return
-    done = {l.split()[-1] for l in done_path.read_text(encoding="utf-8").splitlines() if l.strip()} \
-        if done_path.exists() else set()
-    lines = path.read_text(encoding="utf-8").splitlines()
-    keep = [l for l in lines if l.strip().startswith("#") or not l.strip() or l.strip() not in done]
-    if keep != lines:
-        path.write_text("\n".join(keep).rstrip() + "\n", encoding="utf-8")
-        _git("add", path.name, done_path.name)
-        _git("commit", "-q", "-m", "Queue: remove processed links")
-        _git("push", "-q")
-
-
-def cmd_queue(con, cfg, report):
-    q = cfg.get("queue", {})
-    path, done_path = ROOT / q.get("file", "links.txt"), ROOT / q.get("done_file", "links_done.txt")
-    sync_links(q)
-    done = {l.split()[-1] for l in done_path.read_text(encoding="utf-8").splitlines() if l.strip()} \
-        if done_path.exists() else set()
-    links = [l for l in _links(path) if l not in done]
-    if not links:
-        print("queue: links.txt is empty — nothing to do")
-        return
-    ch_name = q.get("channel", "viralhardin")
+# ---------------------------------------------------------------- random spread scheduling
+def spread_slots(con, ch_name: str, count: int, hours: float, jitter: float = 20) -> list[str]:
+    """`count` publish times spread over `hours`, each shifted randomly by ±jitter minutes,
+    starting after anything already scheduled on this channel."""
     now = datetime.now(timezone.utc)
     horizon = con.execute("SELECT MAX(m) m FROM (SELECT MAX(publish_at) m FROM clips WHERE COALESCE(channel, ?) = ? "
                           "UNION ALL SELECT MAX(publish_at) FROM stories WHERE channel = ?)",
                           (ch_name, ch_name, ch_name)).fetchone()["m"]
-    refill = timedelta(hours=float(q.get("refill_hours", 4)))
-    if horizon and parse_utc(horizon) - now > refill:
-        left = parse_utc(horizon) - now
-        print(f"queue: schedule still has {left.total_seconds() / 3600:.1f}h of Shorts — next link waits")
-        return
-    url = links[0]
-    clips = int(q.get("clips", 12))
-    interval = float(q.get("hours", 24)) * 60 / clips
-    jitter = float(q.get("jitter_minutes", 20))
-    after = max(now + timedelta(minutes=20), parse_utc(horizon) + timedelta(minutes=interval / 2) if horizon else now)
+    interval = hours * 60 / max(count, 1)
+    after = max(now + timedelta(minutes=20),
+                parse_utc(horizon) + timedelta(minutes=interval / 2) if horizon else now)
     slots, last = [], None
-    for i in range(clips):
+    for i in range(count):
         t = after + timedelta(minutes=interval * i + random.uniform(-jitter, jitter))
         t = max(t, now + timedelta(minutes=16), (last or t) + timedelta(minutes=10))
         t = t.replace(second=0, microsecond=0)
         slots.append(utc_iso(t))
         last = t
-    print(f"queue: {url} -> {clips} clips over {q.get('hours', 24)}h (~every {interval:.0f} min, random ±{jitter:.0f})")
-    args = argparse.Namespace(url=url, campaign=None, channel=None, per_day=None, start=None, end=None,
-                              streamer=None, from_time=q.get("skip_intro"), to_time=None, clips=clips,
-                              limit=None, every=None, slots=slots)
-    errors_before = len(report["errors"])
-    cmd_schedule(con, cfg, args, report)
-    sch = report.get("scheduled") or {}
-    ok = bool(sch.get("items"))
-    hard_fail = any("allow-list" in e for e in report["errors"][errors_before:])
-    fails = int(db.get_meta(con, f"queue_fail:{url}", 0)) + (0 if ok else 1)
-    db.set_meta(con, f"queue_fail:{url}", fails)
-    if ok or hard_fail or fails >= 3:
-        stamp = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
-        note = f"{len(sch.get('items', []))} clips" if ok else ("not allowed" if hard_fail else "failed 3x")
-        with open(done_path, "a", encoding="utf-8") as f:
-            f.write(f"{stamp} {note} {url}\n")
-        report["warnings"].append(f"Link removed from queue ({note}). {len(links) - 1} link(s) left in links.txt.")
-        sync_links(q)
-    if len(links) - 1 <= 0 and ok:
-        report["warnings"].append("links.txt is now empty — add the next stream link to keep posting.")
+    return slots
 
 
 # ---------------------------------------------------------------- stats
@@ -838,7 +776,7 @@ def build_message(con, cfg, report) -> str:
             end = parse_utc(up["b"]).astimezone(IST).strftime("%d %b")
             L.append(f"   🗓 {up['n']} scheduled · next {nxt} · runs until {end}")
             if parse_utc(up["b"]) - datetime.now(timezone.utc) < timedelta(days=1):
-                L.append("   👉 Schedule ends within a day — add a stream link to links.txt (or run schedule)")
+                L.append("   👉 Schedule ends within a day — run `.\\run_local.ps1 schedule <new stream link>`")
         elif q:
             L.append(f"   📦 {q} clips waiting to be scheduled/posted")
 
@@ -909,11 +847,13 @@ def cmd_telegram_test():
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["ci", "plan", "post", "stats", "preview", "auth", "telegram-test",
-                                        "schedule", "instagram", "story", "queue"])
+                                        "schedule", "instagram", "story"])
     p.add_argument("url", nargs="?", help="(schedule) stream/video link to clip; (story) story folder or stories dir")
     p.add_argument("--preview", action="store_true", help="(story) build into output/ without uploading")
     p.add_argument("--per-day", type=int, help="(schedule) Shorts published per day (default from config, 10)")
     p.add_argument("--every", type=int, help="(schedule) publish one Short every N minutes, e.g. --every 30")
+    p.add_argument("--spread", type=float, help="(schedule) spread the clips over N hours at random times, e.g. --spread 24")
+    p.add_argument("--jitter", type=float, default=20, help="(schedule --spread) random shift in minutes (default 20)")
     p.add_argument("--clips", type=int, help="(schedule) max clips to take from this link (default from campaign)")
     p.add_argument("--limit", type=int, help="(schedule) upload at most this many now")
     p.add_argument("--start", help="(schedule) first publish time of the day, IST, e.g. 09:00")
@@ -954,21 +894,6 @@ def main():
         return
 
     report = {"posted": [], "planned": [], "warnings": [], "errors": [], "channels": []}
-    if args.command == "queue":
-        try:
-            cmd_queue(con, cfg, report)
-        except Exception as e:
-            traceback.print_exc()
-            report["errors"].append(f"queue: {str(e)[:300]}")
-        if report.get("scheduled") or report["errors"]:
-            try:
-                cmd_stats_all(con, cfg, report)
-            except Exception:
-                pass
-            msg = build_message(con, cfg, report)
-            print(msg)
-            telegram.send(msg)
-        return
     if args.command in ("schedule", "story"):
         try:
             (cmd_schedule if args.command == "schedule" else cmd_story)(con, cfg, args, report)

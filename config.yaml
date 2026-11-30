@@ -78,7 +78,7 @@ campaigns:
     channel: viralhardin
     enabled: true
     local_only: true        # YouTube blocks downloads on GitHub -> runs from your PC
-    source_channels: ["CarryisLive"]   # links from these channels are auto-accepted by `queue` / `schedule`
+    source_channels: ["CarryisLive"]   # links from these channels are accepted by `schedule` (permission allow-list)
     streamer: "CarryMinati"
     credit: "@CarryMinati"
     default_topic: "stream"
@@ -130,18 +130,6 @@ campaigns:
       Clipped with permission. Roz naye viral gaming moments — Viral Har Din!
     edit:
       language: "hi"
-
-# ---------- Link queue (`python run.py queue`, runs every 4h on your PC via schedule_local.ps1) ----------
-# Paste stream links into links.txt (one per line, e.g. from the GitHub app on your phone).
-queue:
-  file: links.txt
-  done_file: links_done.txt
-  channel: viralhardin
-  clips: 12               # clips per link
-  hours: 24               # spread over this many hours (12 clips / 24h = ~1 every 2h)
-  jitter_minutes: 20      # random shift so posting times look natural
-  refill_hours: 4         # take the next link when less than this much schedule is left
-  skip_intro: "5:00"      # ignore the first 5 minutes of each stream
 
 # ---------- YouTube native scheduling (`python run.py schedule <link>`) ----------
 schedule:

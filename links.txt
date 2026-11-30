@@ -1,3 +1,0 @@
-# AutoClipper link queue — paste ONE YouTube link per line (edit from the GitHub app/website).
-# Every 4 hours your PC takes the first link, makes 12 clips, schedules them over 24h, then removes the link.
-# Only channels listed in config.yaml -> source_channels are accepted (e.g. CarryisLive).

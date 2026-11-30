@@ -70,23 +70,6 @@ Go to **Actions** tab → enable workflows if asked → **AutoClipper → Run wo
 
 ---
 
-## Link queue — paste links, everything else is automatic (YouTube)
-
-1. Add stream links to **`links.txt`** in this repo, one per line. Easiest from your phone:
-   GitHub app → this repo → `links.txt` → ✏️ → paste link → Commit.
-2. Your PC (Task Scheduler, every 4 hours) takes the first link when less than 4h of Shorts are left:
-   * reads the video's **description, tags and comments** through the YouTube API
-     - timestamps viewers wrote (e.g. `2:15:30 😂`) become highlight hints
-     - hashtags/tags come from the description, the uploader's tags and frequent comment words
-     - `{topic}` in titles = the game from the video title (e.g. "GTA VI")
-   * makes **12 clips** and schedules them over **24 hours** at slightly random times
-   * moves the link to `links_done.txt` and removes it from `links.txt`
-3. Only channels listed in `config.yaml → campaigns → source_channels` are accepted (CarryisLive now).
-   Other links are removed with a Telegram message, so nothing is posted without permission.
-
-Setup once on your PC: `.\schedule_local.ps1`   (test now: `Start-ScheduledTask -TaskName AutoClipper`)
-Settings: `config.yaml → queue` (clips, hours, jitter_minutes, refill_hours, skip_intro).
-
 ## Paste a link → clip → schedule on YouTube (recommended for YouTube streams)
 
 YouTube blocks downloads on GitHub's servers, so for YouTube streams your PC does the clipping once and
@@ -101,12 +84,17 @@ cd $HOME\autoclipper
 |---|---|---|
 | `--per-day N` | Shorts published per day (default 10, from `config.yaml → schedule`) | `--per-day 6` |
 | `--every N` | one Short every N minutes instead (still inside the daily window) | `--every 30` |
+| `--spread H` | spread the clips over H hours at random times (±20 min, change with `--jitter`) | `--spread 24` |
 | `--clips N` | max clips taken from this stream | `--clips 50` |
 | `--start HH:MM` / `--end HH:MM` | daily publishing window, IST (default 09:00–23:00) | `--start 10:00 --end 22:30` |
 | `--from T` / `--to T` | only clip part of the stream | `--from 5:00 --to 4:30:00` |
 | `--streamer "Name"` | another streamer who allowed clipping (uses generic Hindi titles) | `--streamer "Mythpat"` |
 | `--campaign NAME` | use a specific campaign's titles/hashtags from config | `--campaign carryminati` |
 | `--limit N` | upload only N now | `--limit 10` |
+
+Every link's **description, tags and comments** are read automatically: comment timestamps (e.g. `2:15:30 😂`)
+become highlight hints, and hashtags/tags + the game name in titles come from the video. Only channels in
+`config.yaml → source_channels` are accepted (CarryisLive now).
 
 New links are scheduled **after** whatever is already scheduled, so you can paste the next stream any time.
 If YouTube's daily upload limit stops it halfway, run `.\run_local.ps1 schedule` (no link) the next day to upload the rest.
