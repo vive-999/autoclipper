@@ -501,14 +501,11 @@ def cmd_schedule(con, cfg, args, report):
         print(f"source: \"{m['title']}\" by {m['channel']} — {len(m['comments'])} comments read")
     if not camp and m:
         camp = campaign_for_source(cfg, m)
-    if not camp and args.streamer and "generic-hindi" in camps:
+    if not camp and args.url and "generic-hindi" in camps:
+        # no campaign for this channel: use the generic Hindi titles, credited to the video's channel
         camp = camps["generic-hindi"]
-    if not camp and args.url:
-        report["errors"].append(
-            f"Not scheduled: channel '{m.get('channel', '?')}' is not in any campaign's `source_channels` "
-            "allow-list in config.yaml. Add it there only if that creator allows clipping "
-            "(or pass --campaign NAME / --streamer \"Name\").")
-        return
+        if not args.streamer:
+            args.streamer = (m or {}).get("channel") or camp["streamer"]
     if not camp:   # no link: resume pending clips of the first local campaign
         camp = next((c for c in cfg["campaigns"] if c.get("enabled", True) and c.get("local_only")), None) \
             or next(c for c in cfg["campaigns"] if c.get("enabled", True))

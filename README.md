@@ -93,8 +93,8 @@ cd $HOME\autoclipper
 | `--limit N` | upload only N now | `--limit 10` |
 
 Every link's **description, tags and comments** are read automatically: comment timestamps (e.g. `2:15:30 😂`)
-become highlight hints, and hashtags/tags + the game name in titles come from the video. Only channels in
-`config.yaml → source_channels` are accepted (CarryisLive now).
+become highlight hints, and hashtags/tags + the game name in titles come from the video.
+Links from CarryisLive use the CarryMinati titles; any other channel gets generic Hinglish titles credited to that channel.
 
 New links are scheduled **after** whatever is already scheduled, so you can paste the next stream any time.
 If YouTube's daily upload limit stops it halfway, run `.\run_local.ps1 schedule` (no link) the next day to upload the rest.

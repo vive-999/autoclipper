@@ -78,7 +78,7 @@ campaigns:
     channel: viralhardin
     enabled: true
     local_only: true        # YouTube blocks downloads on GitHub -> runs from your PC
-    source_channels: ["CarryisLive"]   # links from these channels are accepted by `schedule` (permission allow-list)
+    source_channels: ["CarryisLive"]   # links from these channels use this campaign's titles/credit
     streamer: "CarryMinati"
     credit: "@CarryMinati"
     default_topic: "stream"
