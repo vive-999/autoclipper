@@ -149,7 +149,7 @@ EMOJI = ["😂", "🤣", "💀", "😳", "🔥", "😭", "🤯"]
 
 
 def add_clips(con, cfg, camp, vod_url, picks, streamer, offset=0.0, tags=None, topic=None, extra_desc="",
-              comment_hooks=None):
+              comment_hooks=None, pool=None):
     """comment_hooks: [(abs_seconds, headline, likes)] — a clip containing that moment uses the comment as headline."""
     tags = tags or camp.get("hashtags", [])
     used = set()
@@ -161,6 +161,11 @@ def add_clips(con, cfg, camp, vod_url, picks, streamer, offset=0.0, tags=None, t
                 used.add(text)
                 hook = text if any(ch in text for ch in EMOJI) else f"{text} {random.choice(EMOJI)}"
                 break
+        while not hook and pool:                      # popular comments / description lines
+            text = pool.pop(0)
+            if text not in used:
+                used.add(text)
+                hook = text if any(ch in text for ch in EMOJI) else f"{text} {random.choice(EMOJI)}"
         if not hook:
             tpl = pick_template(con, camp)
         hook, title, desc = make_titles(camp, streamer, topic, tags, extra_desc, hook=hook, template=tpl)
@@ -213,7 +218,7 @@ def plan_source(con, cfg, camp, src, report, per_vod=None, force=False, meta_inf
         picks = find_picks(cfg, camp, audio, per_vod, boost)
         add_clips(con, cfg, camp, src["url"], picks, src["streamer"], offset=src["start"],
                   tags=mi.get("tags"), topic=mi.get("topic"), extra_desc=mi.get("extra_desc", ""),
-                  comment_hooks=mi.get("hooks"))
+                  comment_hooks=mi.get("hooks"), pool=list(mi.get("pool") or []))
         con.execute("UPDATE vods SET done=1, error=NULL WHERE url=?", (key,))
         report["planned"].append((src["streamer"], len(picks)))
         print(f"found {len(picks)} highlights")
@@ -552,7 +557,7 @@ def cmd_schedule(con, cfg, args, report):
         mi = {}
         if m:
             mi = {"marks": meta.timestamp_marks(m), "tags": meta.tags(m, camp.get("hashtags", [])),
-                  "hooks": meta.comment_hooks(m),
+                  "hooks": meta.comment_hooks(m), "pool": meta.headline_pool(m),
                   "topic": meta.topic(m),
                   "extra_desc": f"🎥 Full video: {m['title']} — {m['channel']}\nhttps://www.youtube.com/watch?v={m['id']}"}
             print(f"topic: {mi['topic']} | tags: {' '.join(mi['tags'][:10])}")

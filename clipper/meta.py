@@ -136,3 +136,19 @@ def comment_hooks(meta: dict) -> list[tuple[int, str, int]]:
         if h:
             out.append((_secs(*found[0]), h, c["likes"]))
     return sorted(out, key=lambda x: -x[2])
+
+
+def headline_pool(meta: dict, limit: int = 40) -> list[str]:
+    """Headlines from popular comments (most-liked first), then from description lines."""
+    out, seen = [], set()
+    for c in sorted(meta.get("comments", []), key=lambda c: -c["likes"]):
+        h = clean_hook(c["text"])
+        if h and h.lower() not in seen:
+            seen.add(h.lower())
+            out.append(h)
+    for line in re.split(r"[\n.!?|]+", meta.get("description", "")):
+        h = clean_hook(line)
+        if h and h.lower() not in seen and not re.search(r"(?i)follow|instagram|twitter|discord|business|member|join|superchat|giveaway", line):
+            seen.add(h.lower())
+            out.append(h)
+    return out[:limit]
