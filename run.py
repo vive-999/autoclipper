@@ -908,12 +908,19 @@ def main():
     p.add_argument("--file")
     p.add_argument("--campaign")
     p.add_argument("--channel", help="channel key from config.yaml (for auth)")
+    p.add_argument("--drive", action="store_true", help="(auth) log in to Google Drive (for Instagram cross-posting)")
     p.add_argument("-n", type=int, default=3)
     args = p.parse_args()
 
     if args.command == "telegram-test":
         return cmd_telegram_test()
     cfg = load_cfg()
+    if args.command == "auth" and args.drive:
+        from clipper import upload
+        print("Logging in to Google DRIVE (any of your Google accounts, e.g. raj.viveknew999).")
+        path = upload.login_drive()
+        print(f"Saved {path.name}.\nOn GitHub, paste the WHOLE content of {path.name} into the repo secret GDRIVE_TOKEN_JSON.")
+        return
     if args.command == "auth":
         from clipper import upload
         chs = channels(cfg)

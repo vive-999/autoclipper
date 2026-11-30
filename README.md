@@ -108,10 +108,11 @@ AutoClipper can only see files it created (Drive permission `drive.file`), nothi
 **One-time setup**
 1. Instagram → Settings → *Account type and tools* → **Switch to professional account → Creator**.
 2. Google Cloud Console (same project) → APIs & Services → Library → **Google Drive API → Enable**.
-3. Log in again so the Google token also has Drive permission, then update the `YT_TOKEN_JSON` secret:
+3. Separate Google Drive login (Google doesn't allow YouTube + Drive in one login), then save it as the
+   **`GDRIVE_TOKEN_JSON`** GitHub secret:
    ```powershell
-   python run.py auth --channel viralhardin
-   Get-Content token.json -Raw | Set-Clipboard
+   python run.py auth --drive
+   Get-Content token_drive.json -Raw | Set-Clipboard
    ```
 4. developers.facebook.com → **My Apps → Create App** → use case *Manage messaging & content on Instagram* →
    **Instagram → API setup with Instagram login → Add account** (if asked, accept the tester invite in the Instagram app:

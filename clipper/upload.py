@@ -14,10 +14,23 @@ from googleapiclient.http import MediaFileUpload
 
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"   # only files AutoClipper itself creates
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
-          "https://www.googleapis.com/auth/youtube.readonly",
-          DRIVE_SCOPE]
+          "https://www.googleapis.com/auth/youtube.readonly"]
+# Google does not allow YouTube and Drive scopes in one login, so Drive has its own token:
+DRIVE = {"token_secret": "GDRIVE_TOKEN_JSON", "token_file": "token_drive.json"}
 ROOT = Path(__file__).resolve().parent.parent
 SECRET = ROOT / "client_secret.json"
+
+
+def login_drive() -> Path:
+    """Separate Google login with only the drive.file scope (files AutoClipper creates)."""
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    if not SECRET.exists():
+        raise SystemExit("client_secret.json missing — see README step 1.")
+    flow = InstalledAppFlow.from_client_secrets_file(str(SECRET), [DRIVE_SCOPE])
+    creds = flow.run_local_server(port=0, prompt="select_account consent")
+    path = ROOT / DRIVE["token_file"]
+    path.write_text(creds.to_json())
+    return path
 
 
 def login_interactive(ch: dict) -> Path:
@@ -60,7 +73,7 @@ def credentials(ch: dict | None = None) -> Credentials:
 
 def has_drive(ch: dict | None = None) -> bool:
     try:
-        return DRIVE_SCOPE in (credentials(ch).scopes or [])
+        return DRIVE_SCOPE in (credentials(DRIVE).scopes or [])
     except Exception:
         return False
 
@@ -70,10 +83,14 @@ def service(ch: dict | None = None):
 
 
 def drive_service(ch: dict | None = None):
-    creds = credentials(ch)
+    """Drive uses its own login (token_drive.json / GDRIVE_TOKEN_JSON), whatever the channel."""
+    try:
+        creds = credentials(DRIVE)
+    except RuntimeError:
+        raise RuntimeError("No Google Drive login yet — run `python run.py auth --drive` on your PC "
+                           "and save token_drive.json as the GDRIVE_TOKEN_JSON GitHub secret.")
     if DRIVE_SCOPE not in (creds.scopes or []):
-        raise RuntimeError("Google login has no Drive permission yet — run `python run.py auth "
-                           "--channel <name>` again (and enable the Google Drive API in Cloud Console).")
+        raise RuntimeError("Drive login is missing the drive.file permission — run `python run.py auth --drive` again.")
     return build("drive", "v3", credentials=creds, cache_discovery=False)
 
 
