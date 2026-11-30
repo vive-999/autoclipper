@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS stories (slug TEXT PRIMARY KEY, title TEXT, channel T
 
 # columns added after the first release (added automatically to old databases)
 MIGRATIONS = {
-    "clips": {"channel": "TEXT", "credit": "TEXT", "hook": "TEXT", "publish_at": "TEXT",
+    "clips": {"channel": "TEXT", "credit": "TEXT", "hook": "TEXT", "hook_tpl": "TEXT", "publish_at": "TEXT",
               "drive_id": "TEXT", "ig_media_id": "TEXT", "ig_permalink": "TEXT", "ig_posted_at": "TEXT",
               "ig_views": "INTEGER DEFAULT 0", "ig_likes": "INTEGER DEFAULT 0", "ig_fails": "INTEGER DEFAULT 0",
               "ig_error": "TEXT"},

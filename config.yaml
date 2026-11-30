@@ -96,6 +96,26 @@ campaigns:
       - "Isliye CarryMinati legend hai 🔥"
       - "Carry vs {topic} 😂"
       - "Carry bhai full gussa mode 😤"
+      - "Carry ki chikh nikal gayi 😭"
+      - "Ye scene dekh ke Carry hil gaya 🤯"
+      - "Carry ne aisa kyu kiya 💀"
+      - "Carry bhai ki planning fail 😂"
+      - "{topic} mein Carry ka jugaad 🤣"
+      - "Chat ne Carry ko troll kar diya 😂"
+      - "Carry ka reaction priceless hai 😳"
+      - "Bas yahi dekhna baaki tha 💀"
+      - "Carry bhai ne game hi tod diya 🔥"
+      - "Carry ka dimaag ghoom gaya 🤯"
+      - "Ekdum unexpected tha ye 😳"
+      - "Carry ke saath hi kyu hota hai ye 😭"
+      - "{topic} ka sabse bekaar moment 😂"
+      - "Carry bhai ko dhokha mila 💀"
+      - "Is moment pe sab hass pade 🤣"
+      - "Carry ne bola 'ye kya bakwas hai' 😂"
+      - "Last tak dekhna 😳"
+      - "Carry bhai ka pro move (nahi) 💀"
+      - "Ye clip Carry ko mat dikhana 😂"
+      - "Carry ki awaaz sun lo 🤣"
     description: |
       CarryMinati ke {topic} stream ka funniest moment! 😂
       Full credit: @CarryMinati — CarryisLive: https://www.youtube.com/@CarryisLive
@@ -113,6 +133,7 @@ campaigns:
   # Used by `schedule <link> --streamer "Name"` for any other Hindi streamer who allowed clipping.
   - name: generic-hindi
     channel: viralhardin
+    default_topic: "stream"
     enabled: false          # no fixed sources; only used by the schedule command
     local_only: true
     streamer: "Streamer"
@@ -125,6 +146,26 @@ campaigns:
       - "Bhai ye kya ho gaya {streamer} ke saath 💀"
       - "{streamer} ka sabse funny reaction 🤣"
       - "Isliye {streamer} legend hai 🔥"
+      - "{streamer} vs {topic} 😂"
+      - "{streamer} full gussa mode 😤"
+      - "{streamer} ki chikh nikal gayi 😭"
+      - "Ye scene dekh ke {streamer} hil gaya 🤯"
+      - "{streamer} ne aisa kyu kiya 💀"
+      - "{streamer} ki planning fail 😂"
+      - "{topic} mein {streamer} ka jugaad 🤣"
+      - "Chat ne {streamer} ko troll kar diya 😂"
+      - "{streamer} ka reaction priceless hai 😳"
+      - "Bas yahi dekhna baaki tha 💀"
+      - "{streamer} ne game hi tod diya 🔥"
+      - "{streamer} ka dimaag ghoom gaya 🤯"
+      - "Ekdum unexpected tha ye 😳"
+      - "{streamer} ke saath hi kyu hota hai ye 😭"
+      - "{topic} ka sabse funny moment 😂"
+      - "{streamer} ko dhokha mila 💀"
+      - "Is moment pe sab hass pade 🤣"
+      - "Last tak dekhna 😳"
+      - "{streamer} ka pro move (nahi) 💀"
+      - "{streamer} ki awaaz sun lo 🤣"
     description: |
       {streamer} ke stream ka funniest moment! 😂 Full credit: {streamer}.
       Clipped with permission. Roz naye viral gaming moments — Viral Har Din!

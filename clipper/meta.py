@@ -105,3 +105,34 @@ def topic(meta: dict) -> str:
     t = re.sub(r"\[.*?\]|\(.*?\)|#\S+|\|.*$", "", meta.get("title", "")).strip()
     m = re.search(r"\bplays?\s+(.+)$", t, re.I)
     return (m.group(1) if m else t).strip()[:40]
+
+
+BAD = set("""bc mc bsdk bkl chutiya chutiye madarchod behenchod bhosdi bhosdike gandu randi lund lauda loda harami
+kamina saala sala kutta kutte fuck fucking shit bitch asshole dick porn sex nude
+robux giveaway subscribe subscribed channel link promo free telegram whatsapp""".split())
+
+
+def clean_hook(text: str) -> str | None:
+    """Turn a viewer comment into a short on-screen headline, or None if unsuitable."""
+    t = TS.sub("", text)                                        # drop timestamps
+    t = re.sub(r"https?://\S+|www\.\S+|@\S+|#\S+", "", t)      # links, mentions, hashtags
+    t = re.sub(r"\s+", " ", t).strip(" -:|.,")
+    words = re.findall(r"[a-zA-Z\u0900-\u097F]+", t.lower())
+    if not (2 <= len(words) <= 9) or not (8 <= len(t) <= 55):
+        return None
+    if any(w in BAD for w in words) or sum(c.isupper() for c in t) > len(t) * 0.7 and len(t) > 15:
+        return None
+    return t[0].upper() + t[1:]
+
+
+def comment_hooks(meta: dict) -> list[tuple[int, str, int]]:
+    """[(seconds, headline, likes)] from comments that point at a moment."""
+    out = []
+    for c in meta.get("comments", []):
+        found = TS.findall(c["text"])
+        if not found:
+            continue
+        h = clean_hook(c["text"])
+        if h:
+            out.append((_secs(*found[0]), h, c["likes"]))
+    return sorted(out, key=lambda x: -x[2])

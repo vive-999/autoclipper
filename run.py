@@ -112,11 +112,23 @@ def campaign_active(camp):
 
 
 # ---------------------------------------------------------------- planning
-def make_titles(camp, streamer, topic=None, tags=None, extra_desc=""):
-    """tags: hashtags for this source (campaign + description + comments). topic: e.g. 'GTA VI'."""
+def pick_template(con, camp) -> str:
+    """Random headline template, skipping the ones used for this campaign's most recent clips."""
+    temps = camp["title_templates"]
+    recent = [r["hook_tpl"] for r in con.execute(
+        "SELECT hook_tpl FROM clips WHERE campaign=? AND hook_tpl IS NOT NULL ORDER BY id DESC LIMIT ?",
+        (camp["name"], max(len(temps) - 3, 0)))] if con else []
+    fresh = [t for t in temps if t not in recent] or temps
+    return random.choice(fresh)
+
+
+def make_titles(camp, streamer, topic=None, tags=None, extra_desc="", hook=None, template=None):
+    """tags: hashtags for this source (campaign + description + comments). topic: e.g. 'GTA VI'.
+    hook: ready headline (e.g. from a viewer comment); otherwise `template` is filled in."""
     tags = tags or camp.get("hashtags", [])
     topic = topic or camp.get("default_topic", "stream")
-    hook = random.choice(camp["title_templates"]).format(streamer=streamer, topic=topic)
+    if not hook:
+        hook = (template or random.choice(camp["title_templates"])).format(streamer=streamer, topic=topic)
     want = [x.lower() for x in camp.get("title_hashtags", ["#shorts"])]
     title_tags = [t for t in tags if t.lower() in want]
     base = {t.lower() for t in camp.get("hashtags", [])}
@@ -133,16 +145,31 @@ def make_titles(camp, streamer, topic=None, tags=None, extra_desc=""):
     return hook, title, desc
 
 
-def add_clips(con, cfg, camp, vod_url, picks, streamer, offset=0.0, tags=None, topic=None, extra_desc=""):
+EMOJI = ["😂", "🤣", "💀", "😳", "🔥", "😭", "🤯"]
+
+
+def add_clips(con, cfg, camp, vod_url, picks, streamer, offset=0.0, tags=None, topic=None, extra_desc="",
+              comment_hooks=None):
+    """comment_hooks: [(abs_seconds, headline, likes)] — a clip containing that moment uses the comment as headline."""
     tags = tags or camp.get("hashtags", [])
+    used = set()
     for s, e, score in picks:
-        hook, title, desc = make_titles(camp, streamer, topic, tags, extra_desc)
+        a, b = s + offset, e + offset
+        hook, tpl = None, None
+        for t, text, _ in comment_hooks or []:
+            if a - 15 <= t <= b and text not in used:
+                used.add(text)
+                hook = text if any(ch in text for ch in EMOJI) else f"{text} {random.choice(EMOJI)}"
+                break
+        if not hook:
+            tpl = pick_template(con, camp)
+        hook, title, desc = make_titles(camp, streamer, topic, tags, extra_desc, hook=hook, template=tpl)
         credit = camp.get("credit", "@{streamer}").format(streamer=streamer)
-        con.execute("INSERT INTO clips(campaign,channel,vod_url,start,end,score,hook,title,description,tags,credit)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    (camp["name"], channel_of(cfg, camp), vod_url, s + offset, e + offset, score,
-                     hook, title, desc, ",".join(tags), credit))
-    con.commit()
+        con.execute("INSERT INTO clips(campaign,channel,vod_url,start,end,score,hook,hook_tpl,title,description,tags,credit)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (camp["name"], channel_of(cfg, camp), vod_url, a, b, score,
+                     hook, tpl, title, desc, ",".join(tags), credit))
+        con.commit()
 
 
 def find_picks(cfg, camp, media: Path, per_vod=None, boost=None):
@@ -185,7 +212,8 @@ def plan_source(con, cfg, camp, src, report, per_vod=None, force=False, meta_inf
             print(f"using {len(boost)} timestamps from viewer comments as highlight hints")
         picks = find_picks(cfg, camp, audio, per_vod, boost)
         add_clips(con, cfg, camp, src["url"], picks, src["streamer"], offset=src["start"],
-                  tags=mi.get("tags"), topic=mi.get("topic"), extra_desc=mi.get("extra_desc", ""))
+                  tags=mi.get("tags"), topic=mi.get("topic"), extra_desc=mi.get("extra_desc", ""),
+                  comment_hooks=mi.get("hooks"))
         con.execute("UPDATE vods SET done=1, error=NULL WHERE url=?", (key,))
         report["planned"].append((src["streamer"], len(picks)))
         print(f"found {len(picks)} highlights")
@@ -524,6 +552,7 @@ def cmd_schedule(con, cfg, args, report):
         mi = {}
         if m:
             mi = {"marks": meta.timestamp_marks(m), "tags": meta.tags(m, camp.get("hashtags", [])),
+                  "hooks": meta.comment_hooks(m),
                   "topic": meta.topic(m),
                   "extra_desc": f"🎥 Full video: {m['title']} — {m['channel']}\nhttps://www.youtube.com/watch?v={m['id']}"}
             print(f"topic: {mi['topic']} | tags: {' '.join(mi['tags'][:10])}")
