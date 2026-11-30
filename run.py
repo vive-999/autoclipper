@@ -362,6 +362,19 @@ def cmd_instagram(con, cfg, report, max_per_run=None):
         ig_id = str(prof.get("user_id") or prof.get("id"))
         _ig_token_age(con, ig, tok, report)
         n = max_per_run or int(ig.get("per_run", 3))
+        late = utc_iso(datetime.now(timezone.utc) - timedelta(hours=float(ig.get("max_late_hours", 6))))
+        stale = con.execute("SELECT id, drive_id FROM clips WHERE drive_id IS NOT NULL AND ig_media_id IS NULL "
+                            "AND COALESCE(channel, ?) = ? AND publish_at IS NOT NULL AND publish_at < ?",
+                            (ch_name, ch_name, late)).fetchall()
+        if stale:
+            from clipper import gdrive as _gd
+            drv = upload.drive_service(ch)
+            for r in stale:
+                _gd.delete(drv, r["drive_id"])
+                con.execute("UPDATE clips SET drive_id=NULL, ig_error='skipped: too late' WHERE id=?", (r["id"],))
+            con.commit()
+            report["warnings"].append(f"Instagram: skipped {len(stale)} Reel(s) that were more than "
+                                      f"{ig.get('max_late_hours', 6)}h late.")
         rows = con.execute(
             "SELECT * FROM clips WHERE drive_id IS NOT NULL AND ig_media_id IS NULL AND ig_fails < 3 "
             "AND COALESCE(channel, ?) = ? AND (publish_at IS NULL OR publish_at <= ?) "

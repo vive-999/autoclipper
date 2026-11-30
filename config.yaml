@@ -17,9 +17,10 @@ channels:
     token_file: token.json
     per_run: 1
     instagram:                        # cross-post every Short as an Instagram Reel at the same time
-      enabled: false                  # turned off for now (needs IG_TOKEN secret + Drive login to switch on)
+      enabled: true
       token_secret: IG_TOKEN          # GitHub secret with the token from your Meta app
       per_run: 3                      # max Reels per check (GitHub checks every 30 min)
+      max_late_hours: 6               # skip a Reel if its time passed more than this long ago
       api_version: "v25.0"
 
 # ---------- Campaigns ----------
