@@ -62,8 +62,10 @@ def _zscore(x: np.ndarray) -> np.ndarray:
 
 
 def find(video: Path, count: int, min_s: int, max_s: int,
-         pre_roll: int, min_gap: int) -> list[tuple[float, float, float]]:
-    """Return [(start, end, score)] sorted by start time."""
+         pre_roll: int, min_gap: int, boost: list[float] | None = None) -> list[tuple[float, float, float]]:
+    """Return [(start, end, score)] sorted by start time.
+    boost = seconds (relative to this media file) that viewers pointed at in comments ("1:23:45 😂");
+    the moments just after those times get a strong score bonus."""
     loud = _loudness_per_second(video)
     n = len(loud)
     scenes = _scene_changes_per_second(video, n)
@@ -73,6 +75,10 @@ def find(video: Path, count: int, min_s: int, max_s: int,
     spike = loud - baseline
     score = 0.7 * _zscore(spike) + 0.3 * _zscore(_smooth(scenes, 5))
     score = _smooth(score, 3)
+    for t in boost or []:
+        t = int(t)
+        if 0 <= t < n:
+            score[max(0, t - 3):min(n, t + 25)] += 2.5   # comment timestamps usually mark the start of the moment
 
     picks: list[tuple[float, float, float]] = []
     peaks: list[int] = []

@@ -15,6 +15,7 @@ Daily use (GitHub Actions runs `ci` automatically):
 """
 import argparse
 import os
+import subprocess
 import random
 import shutil
 import sys
@@ -111,32 +112,45 @@ def campaign_active(camp):
 
 
 # ---------------------------------------------------------------- planning
-def make_titles(camp, streamer):
-    hook = random.choice(camp["title_templates"]).format(streamer=streamer)
-    tags = camp.get("hashtags", [])
-    title_tags = " ".join(t for t in tags if t.lower() in [x.lower() for x in camp.get("title_hashtags", ["#shorts"])])
-    title = f"{hook} {title_tags}".strip()
-    desc = camp["description"].format(streamer=streamer) + "\n\n" + " ".join(tags)
+def make_titles(camp, streamer, topic=None, tags=None, extra_desc=""):
+    """tags: hashtags for this source (campaign + description + comments). topic: e.g. 'GTA VI'."""
+    tags = tags or camp.get("hashtags", [])
+    topic = topic or camp.get("default_topic", "stream")
+    hook = random.choice(camp["title_templates"]).format(streamer=streamer, topic=topic)
+    want = [x.lower() for x in camp.get("title_hashtags", ["#shorts"])]
+    title_tags = [t for t in tags if t.lower() in want]
+    base = {t.lower() for t in camp.get("hashtags", [])}
+    cand = [t for t in tags if t.lower() not in want and t.lower() not in hook.lower()]
+    cand = [t for t in cand if t.lower() not in base] + [t for t in cand if t.lower() in base]   # source tags first
+    extra = cand[:camp.get("title_extra_tags", 1)]
+    title = f"{hook} {' '.join(title_tags + extra)}".strip()
+    if len(title) > 100:
+        title = hook[:100]
+    desc = camp["description"].format(streamer=streamer, topic=topic).rstrip()
+    if extra_desc:
+        desc += "\n" + extra_desc
+    desc += "\n\n" + " ".join(tags)
     return hook, title, desc
 
 
-def add_clips(con, cfg, camp, vod_url, picks, streamer, offset=0.0):
+def add_clips(con, cfg, camp, vod_url, picks, streamer, offset=0.0, tags=None, topic=None, extra_desc=""):
+    tags = tags or camp.get("hashtags", [])
     for s, e, score in picks:
-        hook, title, desc = make_titles(camp, streamer)
+        hook, title, desc = make_titles(camp, streamer, topic, tags, extra_desc)
         credit = camp.get("credit", "@{streamer}").format(streamer=streamer)
         con.execute("INSERT INTO clips(campaign,channel,vod_url,start,end,score,hook,title,description,tags,credit)"
                     " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     (camp["name"], channel_of(cfg, camp), vod_url, s + offset, e + offset, score,
-                     hook, title, desc, ",".join(camp.get("hashtags", [])), credit))
+                     hook, title, desc, ",".join(tags), credit))
     con.commit()
 
 
-def find_picks(cfg, camp, media: Path, per_vod=None):
+def find_picks(cfg, camp, media: Path, per_vod=None, boost=None):
     c = {**cfg["clips"], **(camp.get("clips") or {})}
     if per_vod:
         c["per_vod"] = per_vod
     return highlights.find(media, c["per_vod"], c["min_seconds"], c["max_seconds"],
-                           c["pre_roll"], c["min_gap"])
+                           c["pre_roll"], c["min_gap"], boost)
 
 
 def cmd_plan(con, cfg, report):
@@ -152,7 +166,7 @@ def cmd_plan(con, cfg, report):
             plan_source(con, cfg, camp, src, report)
 
 
-def plan_source(con, cfg, camp, src, report, per_vod=None, force=False) -> int:
+def plan_source(con, cfg, camp, src, report, per_vod=None, force=False, meta_info=None) -> int:
     """Find highlights in one source and queue them. Returns number of clips queued."""
     from clipper import fetch
     key = f"{src['url']}#{src['start']:.0f}-{src['end'] or 0:.0f}"
@@ -165,8 +179,13 @@ def plan_source(con, cfg, camp, src, report, per_vod=None, force=False) -> int:
         print(f"plan: {camp['name']} {src['url']} [{src['start']:.0f}-{src['end'] or 'end'}] "
               "(downloading audio + finding highlights, can take a while)...")
         audio = fetch.audio_only(src["url"], tmp, src["start"], src["end"])
-        picks = find_picks(cfg, camp, audio, per_vod)
-        add_clips(con, cfg, camp, src["url"], picks, src["streamer"], offset=src["start"])
+        mi = meta_info or {}
+        boost = [t - src["start"] for t in mi.get("marks", []) if t >= src["start"] + 60]
+        if boost:
+            print(f"using {len(boost)} timestamps from viewer comments as highlight hints")
+        picks = find_picks(cfg, camp, audio, per_vod, boost)
+        add_clips(con, cfg, camp, src["url"], picks, src["streamer"], offset=src["start"],
+                  tags=mi.get("tags"), topic=mi.get("topic"), extra_desc=mi.get("extra_desc", ""))
         con.execute("UPDATE vods SET done=1, error=NULL WHERE url=?", (key,))
         report["planned"].append((src["streamer"], len(picks)))
         print(f"found {len(picks)} highlights")
@@ -443,15 +462,54 @@ def next_publish_times(con, channel: str, count: int, per_day: int, start: str, 
     return out
 
 
+def source_meta(cfg, url) -> dict:
+    """Description, tags and comments of a YouTube source via the API (any logged-in channel works)."""
+    from clipper import meta, upload
+    vid = meta.video_id(url)
+    if not vid:
+        return {}
+    for ch in channels(cfg).values():
+        try:
+            m = meta.fetch(upload.service(ch), vid)
+            if m:
+                return m
+        except Exception:
+            continue
+    return {}
+
+
+def campaign_for_source(cfg, m):
+    """The campaign whose `source_channels` allow-list contains this video's channel."""
+    if not m:
+        return None
+    names = {m.get("channel", "").lower(), m.get("channel_id", "").lower()}
+    for c in cfg["campaigns"]:
+        allowed = {x.lower().lstrip("@") for x in c.get("source_channels", [])}
+        if allowed & {n.lstrip("@") for n in names if n}:
+            return c
+    return None
+
+
 def cmd_schedule(con, cfg, args, report):
-    from clipper import upload
+    from clipper import meta, upload
     camps = campaigns(cfg)
     camp = camps.get(args.campaign) if args.campaign else None
     if args.campaign and not camp:
         sys.exit(f"--campaign must be one of {list(camps)}")
+    m = source_meta(cfg, args.url) if args.url else {}
+    if m:
+        print(f"source: \"{m['title']}\" by {m['channel']} — {len(m['comments'])} comments read")
+    if not camp and m:
+        camp = campaign_for_source(cfg, m)
     if not camp and args.streamer and "generic-hindi" in camps:
         camp = camps["generic-hindi"]
-    if not camp:   # default: first enabled local campaign, else first enabled campaign
+    if not camp and args.url:
+        report["errors"].append(
+            f"Not scheduled: channel '{m.get('channel', '?')}' is not in any campaign's `source_channels` "
+            "allow-list in config.yaml. Add it there only if that creator allows clipping "
+            "(or pass --campaign NAME / --streamer \"Name\").")
+        return
+    if not camp:   # no link: resume pending clips of the first local campaign
         camp = next((c for c in cfg["campaigns"] if c.get("enabled", True) and c.get("local_only")), None) \
             or next(c for c in cfg["campaigns"] if c.get("enabled", True))
     ch_name = args.channel or channel_of(cfg, camp)
@@ -466,7 +524,13 @@ def cmd_schedule(con, cfg, args, report):
         streamer = args.streamer or camp["streamer"]
         src = {"url": args.url.split("&t=")[0].split("?t=")[0], "start": secs(args.from_time),
                "end": secs(args.to_time) or None, "streamer": streamer}
-        plan_source(con, cfg, camp, src, report, per_vod=args.clips, force=True)
+        mi = {}
+        if m:
+            mi = {"marks": meta.timestamp_marks(m), "tags": meta.tags(m, camp.get("hashtags", [])),
+                  "topic": meta.topic(m),
+                  "extra_desc": f"🎥 Full video: {m['title']} — {m['channel']}\nhttps://www.youtube.com/watch?v={m['id']}"}
+            print(f"topic: {mi['topic']} | tags: {' '.join(mi['tags'][:10])}")
+        plan_source(con, cfg, camp, src, report, per_vod=args.clips, force=True, meta_info=mi)
 
     rows = [r for r in pending(con, 10000, ch_name) if r["campaign"] == camp["name"] or not args.url]
     if args.url:
@@ -477,7 +541,8 @@ def cmd_schedule(con, cfg, args, report):
         report["warnings"].append("Nothing to schedule (no new highlights found).")
         return
     rows = sorted(rows, key=lambda r: r["start"])   # keep the story order of the stream
-    slots = next_publish_times(con, ch_name, len(rows), per_day, start, end, args.every)
+    slots = getattr(args, "slots", None) or next_publish_times(con, ch_name, len(rows), per_day, start, end, args.every)
+    rows = rows[:len(slots)]
     yt = upload.service(ch)
     info = upload.channel(yt)
     if not info:
@@ -487,7 +552,8 @@ def cmd_schedule(con, cfg, args, report):
             "account (e.g. raj.viveknew999) / the channel itself. Nothing was rendered; your clips are saved.")
         return
     print(f"Logged in as channel: {info['name']}")
-    plan = f"one every {args.every} min" if args.every else f"{per_day}/day"
+    plan = ("queue slots (random times)" if getattr(args, "slots", None)
+            else f"one every {args.every} min" if args.every else f"{per_day}/day")
     print(f"Scheduling {len(rows)} Shorts on {info['name']}: {plan} between {start}-{end} IST")
     done = []
     for i, (row, slot) in enumerate(zip(rows, slots), 1):
@@ -603,6 +669,92 @@ def cmd_story(con, cfg, args, report):
                            "per_day": f"every {args.every} min" if args.every else f"{per_day}/day"}
 
 
+# ---------------------------------------------------------------- link queue (links.txt)
+def _git(*a):
+    try:
+        return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    except Exception:
+        return None
+
+
+def _links(path: Path) -> list[str]:
+    if not path.exists():
+        return []
+    return [l.strip() for l in path.read_text(encoding="utf-8").splitlines()
+            if l.strip() and not l.strip().startswith("#")]
+
+
+def sync_links(q: dict) -> None:
+    """Pull your latest links.txt from GitHub, remove links already done, push the cleaned file."""
+    path, done_path = ROOT / q.get("file", "links.txt"), ROOT / q.get("done_file", "links_done.txt")
+    _git("pull", "--rebase", "--autostash", "-q")
+    if not path.exists():
+        return
+    done = {l.split()[-1] for l in done_path.read_text(encoding="utf-8").splitlines() if l.strip()} \
+        if done_path.exists() else set()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    keep = [l for l in lines if l.strip().startswith("#") or not l.strip() or l.strip() not in done]
+    if keep != lines:
+        path.write_text("\n".join(keep).rstrip() + "\n", encoding="utf-8")
+        _git("add", path.name, done_path.name)
+        _git("commit", "-q", "-m", "Queue: remove processed links")
+        _git("push", "-q")
+
+
+def cmd_queue(con, cfg, report):
+    q = cfg.get("queue", {})
+    path, done_path = ROOT / q.get("file", "links.txt"), ROOT / q.get("done_file", "links_done.txt")
+    sync_links(q)
+    done = {l.split()[-1] for l in done_path.read_text(encoding="utf-8").splitlines() if l.strip()} \
+        if done_path.exists() else set()
+    links = [l for l in _links(path) if l not in done]
+    if not links:
+        print("queue: links.txt is empty — nothing to do")
+        return
+    ch_name = q.get("channel", "viralhardin")
+    now = datetime.now(timezone.utc)
+    horizon = con.execute("SELECT MAX(m) m FROM (SELECT MAX(publish_at) m FROM clips WHERE COALESCE(channel, ?) = ? "
+                          "UNION ALL SELECT MAX(publish_at) FROM stories WHERE channel = ?)",
+                          (ch_name, ch_name, ch_name)).fetchone()["m"]
+    refill = timedelta(hours=float(q.get("refill_hours", 4)))
+    if horizon and parse_utc(horizon) - now > refill:
+        left = parse_utc(horizon) - now
+        print(f"queue: schedule still has {left.total_seconds() / 3600:.1f}h of Shorts — next link waits")
+        return
+    url = links[0]
+    clips = int(q.get("clips", 12))
+    interval = float(q.get("hours", 24)) * 60 / clips
+    jitter = float(q.get("jitter_minutes", 20))
+    after = max(now + timedelta(minutes=20), parse_utc(horizon) + timedelta(minutes=interval / 2) if horizon else now)
+    slots, last = [], None
+    for i in range(clips):
+        t = after + timedelta(minutes=interval * i + random.uniform(-jitter, jitter))
+        t = max(t, now + timedelta(minutes=16), (last or t) + timedelta(minutes=10))
+        t = t.replace(second=0, microsecond=0)
+        slots.append(utc_iso(t))
+        last = t
+    print(f"queue: {url} -> {clips} clips over {q.get('hours', 24)}h (~every {interval:.0f} min, random ±{jitter:.0f})")
+    args = argparse.Namespace(url=url, campaign=None, channel=None, per_day=None, start=None, end=None,
+                              streamer=None, from_time=q.get("skip_intro"), to_time=None, clips=clips,
+                              limit=None, every=None, slots=slots)
+    errors_before = len(report["errors"])
+    cmd_schedule(con, cfg, args, report)
+    sch = report.get("scheduled") or {}
+    ok = bool(sch.get("items"))
+    hard_fail = any("allow-list" in e for e in report["errors"][errors_before:])
+    fails = int(db.get_meta(con, f"queue_fail:{url}", 0)) + (0 if ok else 1)
+    db.set_meta(con, f"queue_fail:{url}", fails)
+    if ok or hard_fail or fails >= 3:
+        stamp = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
+        note = f"{len(sch.get('items', []))} clips" if ok else ("not allowed" if hard_fail else "failed 3x")
+        with open(done_path, "a", encoding="utf-8") as f:
+            f.write(f"{stamp} {note} {url}\n")
+        report["warnings"].append(f"Link removed from queue ({note}). {len(links) - 1} link(s) left in links.txt.")
+        sync_links(q)
+    if len(links) - 1 <= 0 and ok:
+        report["warnings"].append("links.txt is now empty — add the next stream link to keep posting.")
+
+
 # ---------------------------------------------------------------- stats
 def cmd_stats(con, cfg, report):
     from clipper import upload
@@ -686,7 +838,7 @@ def build_message(con, cfg, report) -> str:
             end = parse_utc(up["b"]).astimezone(IST).strftime("%d %b")
             L.append(f"   🗓 {up['n']} scheduled · next {nxt} · runs until {end}")
             if parse_utc(up["b"]) - datetime.now(timezone.utc) < timedelta(days=1):
-                L.append("   👉 Schedule ends within a day — run `.\\run_local.ps1 schedule <new stream link>`")
+                L.append("   👉 Schedule ends within a day — add a stream link to links.txt (or run schedule)")
         elif q:
             L.append(f"   📦 {q} clips waiting to be scheduled/posted")
 
@@ -757,7 +909,7 @@ def cmd_telegram_test():
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["ci", "plan", "post", "stats", "preview", "auth", "telegram-test",
-                                        "schedule", "instagram", "story"])
+                                        "schedule", "instagram", "story", "queue"])
     p.add_argument("url", nargs="?", help="(schedule) stream/video link to clip; (story) story folder or stories dir")
     p.add_argument("--preview", action="store_true", help="(story) build into output/ without uploading")
     p.add_argument("--per-day", type=int, help="(schedule) Shorts published per day (default from config, 10)")
@@ -802,6 +954,21 @@ def main():
         return
 
     report = {"posted": [], "planned": [], "warnings": [], "errors": [], "channels": []}
+    if args.command == "queue":
+        try:
+            cmd_queue(con, cfg, report)
+        except Exception as e:
+            traceback.print_exc()
+            report["errors"].append(f"queue: {str(e)[:300]}")
+        if report.get("scheduled") or report["errors"]:
+            try:
+                cmd_stats_all(con, cfg, report)
+            except Exception:
+                pass
+            msg = build_message(con, cfg, report)
+            print(msg)
+            telegram.send(msg)
+        return
     if args.command in ("schedule", "story"):
         try:
             (cmd_schedule if args.command == "schedule" else cmd_story)(con, cfg, args, report)

@@ -1,0 +1,107 @@
+"""Read a source video's metadata through the official YouTube Data API (works even where downloads
+are blocked) and turn it into better tags, hashtags and highlight hints.
+
+  * description + uploader tags  -> hashtags / tags for our Shorts
+  * comments with timestamps     -> "viewers say this moment is funny" hints for highlight detection
+  * frequent words in comments   -> extra tags (what viewers call the moment / the game)
+"""
+import re
+from collections import Counter
+
+TS = re.compile(r"(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\d:])")
+HASHTAG = re.compile(r"#([\wऀ-ॿ]{2,30})")
+STOP = set("""the a an and or of to in on for is it this that was are be with at by from as i you he she we they me my
+your his her our their not no yes so but if then just very too im its it's dont don't can will what when who how why
+all one two bhai bro ye yeh hai hain ka ki ke ko se me mein par aur bhi tha thi the toh to kya nahi na hi ho gaya
+gayi kar kr raha rahi wala wali sab ek jo koi kuch kab ab abhi phir video live stream comment comments like
+subscribe please plz pls thanks thank love lol lmao xd haha hahaha op part full scene moment moments best funny bhaiya yaar""".split())
+
+
+def video_id(url: str) -> str | None:
+    m = re.search(r"(?:v=|youtu\.be/|/shorts/|/live/|/embed/)([\w-]{11})", url)
+    return m.group(1) if m else None
+
+
+def fetch(yt, vid: str, max_comments: int = 200) -> dict:
+    r = yt.videos().list(part="snippet,contentDetails", id=vid).execute()
+    if not r.get("items"):
+        return {}
+    sn = r["items"][0]["snippet"]
+    out = {"id": vid, "title": sn.get("title", ""), "channel": sn.get("channelTitle", ""),
+           "channel_id": sn.get("channelId", ""), "description": sn.get("description", ""),
+           "tags": sn.get("tags", []) or [], "comments": []}
+    token = None
+    try:
+        while len(out["comments"]) < max_comments:
+            c = yt.commentThreads().list(part="snippet", videoId=vid, maxResults=100, order="relevance",
+                                         textFormat="plainText", pageToken=token).execute()
+            for it in c.get("items", []):
+                top = it["snippet"]["topLevelComment"]["snippet"]
+                out["comments"].append({"text": top.get("textDisplay", ""), "likes": int(top.get("likeCount", 0))})
+            token = c.get("nextPageToken")
+            if not token:
+                break
+    except Exception:
+        pass   # comments disabled / not available -> just use the description
+    return out
+
+
+def _secs(h, m, s) -> int:
+    return int(h or 0) * 3600 + int(m) * 60 + int(s)
+
+
+def timestamp_marks(meta: dict, top: int = 25) -> list[int]:
+    """Seconds that commenters point at, most-liked first. Chapters in the description count too."""
+    votes = Counter()
+    for c in meta.get("comments", []):
+        for h, m, s in TS.findall(c["text"]):
+            votes[_secs(h, m, s)] += 1 + min(c["likes"], 500) / 25
+    for h, m, s in TS.findall(meta.get("description", "")):
+        votes[_secs(h, m, s)] += 0.5
+    # merge marks within 20s of each other
+    merged = []
+    for t, v in sorted(votes.items()):
+        if merged and t - merged[-1][0] <= 20:
+            merged[-1] = (merged[-1][0], merged[-1][1] + v)
+        else:
+            merged.append((t, v))
+    return [t for t, _ in sorted(merged, key=lambda x: -x[1])[:top]]
+
+
+def _norm_tag(t: str) -> str:
+    t = re.sub(r"[^\wऀ-ॿ]", "", t.lower())
+    return t
+
+
+def tags(meta: dict, base: list[str], limit: int = 15) -> list[str]:
+    """Merge campaign hashtags with the source video's own hashtags/tags and popular comment words."""
+    out, seen = [], set()
+
+    def add(t):
+        n = _norm_tag(t)
+        if n and len(n) >= 3 and n not in seen and not n.isdigit():
+            seen.add(n)
+            out.append("#" + n)
+
+    for t in base:
+        add(t)
+    for t in HASHTAG.findall(meta.get("description", "")):
+        add(t)
+    for t in meta.get("tags", [])[:15]:
+        add(t.replace(" ", ""))
+    words = Counter()
+    for c in meta.get("comments", []):
+        for w in re.findall(r"[a-zA-Zऀ-ॿ]{4,20}", c["text"].lower()):
+            if w not in STOP:
+                words[w] += 1 + min(c["likes"], 200) / 50
+    for w, n in words.most_common(10):
+        if n >= 3:
+            add(w)
+    return out[:limit]
+
+
+def topic(meta: dict) -> str:
+    """Short topic from the source title, e.g. 'CARRYMINATI PLAYS GTA VI' -> 'GTA VI'."""
+    t = re.sub(r"\[.*?\]|\(.*?\)|#\S+|\|.*$", "", meta.get("title", "")).strip()
+    m = re.search(r"\bplays?\s+(.+)$", t, re.I)
+    return (m.group(1) if m else t).strip()[:40]
