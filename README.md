@@ -192,3 +192,11 @@ The script pulls progress from GitHub first and pushes it back after, so your PC
 | `clipper/upload.py` | YouTube upload and statistics |
 | `clipper/telegram.py` | Telegram reports |
 | `autoclipper.db` | progress log, committed by the bot after every run |
+
+### Post one video to Instagram from your PC
+```
+python post_reel.py "https://youtube.com/shorts/XXXX"            # posts now as a Reel
+python post_reel.py "D:\clips\video.mp4" --caption "My caption"  # local file, own caption
+python post_reel.py "<url>" --dry-run                            # test without publishing
+```
+Uses the token in `intstoken.txt` (first line, gitignored) or `$env:IG_TOKEN`.

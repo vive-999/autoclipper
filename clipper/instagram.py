@@ -65,12 +65,13 @@ def me(cfg: dict, tok: str) -> dict:
                                          "access_token": tok})
 
 
-def publish_reel(cfg: dict, tok: str, ig_user_id: str, video: Path, caption: str) -> dict:
+def publish_reel(cfg: dict, tok: str, ig_user_id: str, video: Path, caption: str,
+                share_to_feed: bool = True, publish: bool = True) -> dict:
     """Resumable upload of a local file, wait for processing, publish. Returns {id, permalink}."""
     v = cfg.get("api_version", "v25.0")
     c = _req("POST", f"{_api(cfg)}/{v}/{ig_user_id}/media",
              {"media_type": "REELS", "upload_type": "resumable", "caption": caption[:2200],
-              "share_to_feed": "true", "access_token": tok})
+              "share_to_feed": "true" if share_to_feed else "false", "access_token": tok})
     cid = c["id"]
     uri = c.get("uri") or f"https://rupload.facebook.com/ig-api-upload/{v}/{cid}"
     data = video.read_bytes()
@@ -87,6 +88,8 @@ def publish_reel(cfg: dict, tok: str, ig_user_id: str, video: Path, caption: str
         time.sleep(5)
     else:
         raise IGError("Instagram took too long to process the video (will retry next run).")
+    if not publish:
+        return {"id": cid, "permalink": None}
     pub = _req("POST", f"{_api(cfg)}/{v}/{ig_user_id}/media_publish", {"creation_id": cid, "access_token": tok})
     mid = pub["id"]
     try:
