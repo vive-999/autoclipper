@@ -22,6 +22,9 @@ channels:
       per_run: 3                      # max Reels per check (GitHub checks every 30 min)
       max_late_hours: 6               # skip a Reel if its time passed more than this long ago
       api_version: "v25.0"
+      api_host: "https://graph.facebook.com"   # Unified-login token (Meta app made Dec 2026)
+      ig_user_id: "17841465519644852"          # @viralhardin
+      token_never_expires: true                # system-user token, no refresh needed
 
 # ---------- Campaigns ----------
 # Only add streamers whose campaign or written permission allows clipping.

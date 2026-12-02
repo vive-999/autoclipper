@@ -1,8 +1,10 @@
-"""Publish Reels with the official Instagram API (Instagram Login, no Facebook Page needed).
+"""Publish Reels with the official Instagram API (no Facebook Page needed).
 
-Token: generated in your Meta developer app (Instagram → API setup with Instagram login →
-Generate token) and stored in the GitHub secret named in config (default IG_TOKEN).
-Long-lived tokens last 60 days; AutoClipper refreshes it weekly and warns on Telegram.
+Token: generated in your Meta developer app and stored in the GitHub secret named in config
+(default IG_TOKEN). Two kinds work:
+  * Unified login (apps made from Nov 2026): Use cases → Instagram → "API setup with Unified login"
+    → Generate token. Never expires. Config: api_host graph.facebook.com + ig_user_id.
+  * Old "Instagram login" tokens (graph.instagram.com, 60 days, refreshed weekly).
 """
 import hashlib
 import json
@@ -12,7 +14,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-API = "https://graph.instagram.com"
+API = "https://graph.instagram.com"   # default; override with api_host in config
+
+
+def _api(cfg: dict) -> str:
+    return (cfg or {}).get("api_host", API).rstrip("/")
 
 
 class IGError(RuntimeError):
@@ -50,14 +56,19 @@ def _req(method: str, url: str, params: dict | None = None, data: bytes | None =
 
 def me(cfg: dict, tok: str) -> dict:
     v = cfg.get("api_version", "v25.0")
-    return _req("GET", f"{API}/{v}/me", {"fields": "user_id,username,followers_count,media_count",
+    if cfg.get("ig_user_id"):   # unified-login token: ask about the Instagram account directly
+        r = _req("GET", f"{_api(cfg)}/{v}/{cfg['ig_user_id']}",
+                 {"fields": "id,username,followers_count,media_count", "access_token": tok})
+        r["user_id"] = str(cfg["ig_user_id"])
+        return r
+    return _req("GET", f"{_api(cfg)}/{v}/me", {"fields": "user_id,username,followers_count,media_count",
                                          "access_token": tok})
 
 
 def publish_reel(cfg: dict, tok: str, ig_user_id: str, video: Path, caption: str) -> dict:
     """Resumable upload of a local file, wait for processing, publish. Returns {id, permalink}."""
     v = cfg.get("api_version", "v25.0")
-    c = _req("POST", f"{API}/{v}/{ig_user_id}/media",
+    c = _req("POST", f"{_api(cfg)}/{v}/{ig_user_id}/media",
              {"media_type": "REELS", "upload_type": "resumable", "caption": caption[:2200],
               "share_to_feed": "true", "access_token": tok})
     cid = c["id"]
@@ -67,7 +78,7 @@ def publish_reel(cfg: dict, tok: str, ig_user_id: str, video: Path, caption: str
         "Authorization": f"OAuth {tok}", "offset": "0", "file_size": str(len(data)),
         "Content-Type": "application/octet-stream"})
     for _ in range(60):                                   # up to ~5 min of processing
-        st = _req("GET", f"{API}/{v}/{cid}", {"fields": "status_code,status", "access_token": tok})
+        st = _req("GET", f"{_api(cfg)}/{v}/{cid}", {"fields": "status_code,status", "access_token": tok})
         code = st.get("status_code")
         if code == "FINISHED":
             break
@@ -76,10 +87,10 @@ def publish_reel(cfg: dict, tok: str, ig_user_id: str, video: Path, caption: str
         time.sleep(5)
     else:
         raise IGError("Instagram took too long to process the video (will retry next run).")
-    pub = _req("POST", f"{API}/{v}/{ig_user_id}/media_publish", {"creation_id": cid, "access_token": tok})
+    pub = _req("POST", f"{_api(cfg)}/{v}/{ig_user_id}/media_publish", {"creation_id": cid, "access_token": tok})
     mid = pub["id"]
     try:
-        link = _req("GET", f"{API}/{v}/{mid}", {"fields": "permalink", "access_token": tok}).get("permalink")
+        link = _req("GET", f"{_api(cfg)}/{v}/{mid}", {"fields": "permalink", "access_token": tok}).get("permalink")
     except IGError:
         link = None
     return {"id": mid, "permalink": link}
@@ -89,9 +100,9 @@ def media_stats(cfg: dict, tok: str, media_id: str) -> dict:
     v = cfg.get("api_version", "v25.0")
     out = {"views": 0, "likes": 0, "comments": 0}
     try:
-        m = _req("GET", f"{API}/{v}/{media_id}", {"fields": "like_count,comments_count", "access_token": tok})
+        m = _req("GET", f"{_api(cfg)}/{v}/{media_id}", {"fields": "like_count,comments_count", "access_token": tok})
         out["likes"], out["comments"] = int(m.get("like_count", 0)), int(m.get("comments_count", 0))
-        ins = _req("GET", f"{API}/{v}/{media_id}/insights", {"metric": "views", "access_token": tok})
+        ins = _req("GET", f"{_api(cfg)}/{v}/{media_id}/insights", {"metric": "views", "access_token": tok})
         for d in ins.get("data", []):
             if d.get("name") == "views":
                 vals = d.get("values") or [{}]
@@ -103,4 +114,4 @@ def media_stats(cfg: dict, tok: str, media_id: str) -> dict:
 
 def refresh(cfg: dict, tok: str) -> dict:
     """Extend a long-lived token (allowed once it is >24h old). Returns {access_token, expires_in}."""
-    return _req("GET", f"{API}/refresh_access_token", {"grant_type": "ig_refresh_token", "access_token": tok})
+    return _req("GET", f"{_api(cfg)}/refresh_access_token", {"grant_type": "ig_refresh_token", "access_token": tok})

@@ -408,6 +408,8 @@ def cmd_instagram(con, cfg, report, max_per_run=None):
 def _ig_token_age(con, ig, tok, report):
     """Track when this token was first seen, refresh weekly, warn before the 60-day expiry."""
     from clipper import instagram
+    if ig.get("token_never_expires"):
+        return
     fp = instagram.token_fingerprint(tok)
     if db.get_meta(con, "ig_token_fp") != fp:
         db.set_meta(con, "ig_token_fp", fp)
