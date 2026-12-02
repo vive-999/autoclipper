@@ -9,6 +9,7 @@ Token: generated in your Meta developer app and stored in the GitHub secret name
 import hashlib
 import json
 import os
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -51,6 +52,7 @@ def _req(method: str, url: str, params: dict | None = None, data: bytes | None =
             msg = json.loads(body).get("error", {}).get("message", body)
         except Exception:
             msg = body
+        msg = re.sub(r"(EA|IG)[A-Za-z0-9]{40,}", "***", str(msg))   # never print the token
         raise IGError(f"Instagram API {e.code}: {msg[:300]}") from None
 
 

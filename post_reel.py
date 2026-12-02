@@ -33,10 +33,11 @@ def load_ig(channel: str) -> dict:
 
 
 def load_token(ig: dict) -> str:
-    tok = os.environ.get(ig.get("token_secret", "IG_TOKEN"))
+    raw = os.environ.get(ig.get("token_secret", "IG_TOKEN")) or ""
     f = ROOT / "intstoken.txt"
-    if not tok and f.exists():
-        tok = next((l.strip() for l in f.read_text(encoding="utf-8").splitlines() if l.strip()), "")
+    if not raw.strip() and f.exists():
+        raw = f.read_text(encoding="utf-8")
+    tok = next((l.strip() for l in raw.splitlines() if l.strip()), "")   # first line only
     if not tok:
         sys.exit("No token. Put it in intstoken.txt (first line) or set $env:IG_TOKEN.")
     return tok
@@ -107,4 +108,4 @@ if __name__ == "__main__":
     try:
         main()
     except instagram.IGError as e:
-        sys.exit(f"Instagram error: {e}")
+        sys.exit("Instagram error: " + re.sub(r"EA[A-Za-z0-9]{40,}", "***", str(e)))
