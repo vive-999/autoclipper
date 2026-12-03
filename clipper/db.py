@@ -26,7 +26,7 @@ MIGRATIONS = {
     "clips": {"channel": "TEXT", "credit": "TEXT", "hook": "TEXT", "hook_tpl": "TEXT", "publish_at": "TEXT",
               "drive_id": "TEXT", "ig_media_id": "TEXT", "ig_permalink": "TEXT", "ig_posted_at": "TEXT",
               "ig_views": "INTEGER DEFAULT 0", "ig_likes": "INTEGER DEFAULT 0", "ig_fails": "INTEGER DEFAULT 0",
-              "ig_error": "TEXT"},
+              "ig_error": "TEXT", "ig_only": "INTEGER DEFAULT 0", "ig_audio": "TEXT"},
 }
 
 

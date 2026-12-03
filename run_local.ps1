@@ -8,6 +8,10 @@
 #   .\run_local.ps1 preview                         -> render the next 3 Shorts into .\output\ WITHOUT posting
 #   .\run_local.ps1 schedule <link> --clips 12 --spread 24  -> 12 clips spread over 24h at random times
 #   .\run_local.ps1                                 -> post next Short now + Telegram report
+#   .\run_local.ps1 schedule <link> --only youtube  -> YouTube only (no Instagram copy)
+#   .\run_local.ps1 schedule <link> --only instagram -> Instagram Reels only (nothing on YouTube)
+#   .\run_local.ps1 schedule <link> --music <youtube song link>  -> Instagram copies get that song underneath
+#   .\run_local.ps1 schedule <link> --music music --music-volume 0.3 -> random song from .\music folder
 #
 # It pulls the latest progress from GitHub first and pushes it back afterwards,
 # so your PC and GitHub always agree on what was already posted.

@@ -252,7 +252,8 @@ def render(cfg, row, out: Path) -> Path:
 
 
 def pending(con, n, channel=None, campaign=None):
-    q, args = "SELECT * FROM clips WHERE video_id IS NULL AND fails < ?", [MAX_ATTEMPTS]
+    q, args = ("SELECT * FROM clips WHERE video_id IS NULL AND COALESCE(ig_only, 0) = 0 AND fails < ?",
+               [MAX_ATTEMPTS])
     if channel:
         q += " AND COALESCE(channel, ?) = ?"
         args += [channel, channel]
@@ -292,7 +293,8 @@ def cmd_post(con, cfg, report):
                 con.execute("UPDATE clips SET video_id=?, posted_at=?, error=NULL, channel=? WHERE id=?",
                             (vid, now, ch_name, row["id"]))
                 con.commit()
-                park_for_instagram(con, cfg, ch_name, ch, row, video, report)   # posted by the instagram step
+                park_for_instagram(con, cfg, ch_name, ch, row, video, report,
+                                   music=music_opts(ig_cfg(cfg, ch_name) or {}))   # posted by the instagram step
                 camp = camps.get(row["campaign"], {})
                 report["posted"].append({"title": row["title"], "vid": vid, "channel": ch.get("label", ch_name),
                                          "submit": camp.get("submit_reminder", False),
@@ -325,20 +327,55 @@ def ig_caption(row) -> str:
     return f"{hook}\n\n{desc.strip()}\n\n{' '.join(tags)}"
 
 
-def park_for_instagram(con, cfg, ch_name, ch, row, video: Path, report) -> None:
-    """Save the rendered clip to Google Drive so GitHub can post it to Instagram at publish time."""
-    if not ig_cfg(cfg, ch_name):
-        return
+def music_opts(ig: dict, args=None) -> dict | None:
+    """Song settings for the Instagram copy: CLI flags win over config (instagram: music: ...)."""
+    m = dict(ig.get("music") or {}) if isinstance(ig.get("music"), dict) else (
+        {"song": ig["music"]} if ig.get("music") else {})
+    cli = getattr(args, "music", None) if args else None
+    if cli is not None:
+        if cli.strip().lower() in ("", "none", "off", "no"):
+            return None
+        m["song"] = cli
+    if not m.get("song"):
+        return None
+    for k, a in (("volume", "music_volume"), ("original", "original_volume"), ("start", "music_start")):
+        v = getattr(args, a, None) if args else None
+        if v is not None:
+            m[k] = v
+    return m
+
+
+def park_for_instagram(con, cfg, ch_name, ch, row, video: Path, report, music=None, strict=False) -> bool:
+    """Save the rendered clip to Google Drive so GitHub can post it to Instagram at publish time.
+    `music` (from music_opts) mixes a song under the Instagram copy only."""
+    ig = ig_cfg(cfg, ch_name)
+    if not ig:
+        if strict:
+            raise RuntimeError(f"Instagram is not enabled for channel '{ch_name}' in config.yaml")
+        return False
     from clipper import gdrive, upload
     try:
+        audio = None
+        if music:
+            from clipper import music as mus
+            song = mus.pick(music["song"], ROOT)
+            mixed = video.with_name(video.stem + "_ig.mp4")
+            mus.mix(video, song, mixed, float(music.get("volume", 0.25)), float(music.get("original", 1.0)),
+                    None if music.get("start") in (None, "random") else secs(str(music["start"])))
+            video, audio = mixed, mus.song_name(song)
+            print(f"    song for Instagram: {audio}")
         fid = gdrive.put(upload.drive_service(ch), video, f"clip_{row['id']}.mp4")
-        con.execute("UPDATE clips SET drive_id=? WHERE id=?", (fid, row["id"]))
+        con.execute("UPDATE clips SET drive_id=?, ig_audio=? WHERE id=?", (fid, audio, row["id"]))
         con.commit()
         print("    saved to Google Drive for Instagram")
+        return True
     except Exception as e:
+        if strict:
+            raise
         msg = f"Instagram copy not saved for clip {row['id']}: {str(e)[:160]}"
         if msg not in report["warnings"]:
             report["warnings"].append(msg)
+        return False
 
 
 def cmd_instagram(con, cfg, report, max_per_run=None):
@@ -387,7 +424,7 @@ def cmd_instagram(con, cfg, report, max_per_run=None):
             try:
                 print(f"instagram: clip {row['id']}")
                 video = gdrive.get(drive, row["drive_id"], tmp / "reel.mp4")
-                res = instagram.publish_reel(ig, tok, ig_id, video, ig_caption(row))
+                res = instagram.publish_reel(ig, tok, ig_id, video, ig_caption(row), audio_name=row["ig_audio"])
                 con.execute("UPDATE clips SET ig_media_id=?, ig_permalink=?, ig_posted_at=?, ig_error=NULL WHERE id=?",
                             (res["id"], res["permalink"], now_iso, row["id"]))
                 con.commit()
@@ -591,6 +628,14 @@ def cmd_schedule(con, cfg, args, report):
         args.slots = spread_slots(con, ch_name, len(rows), args.spread, args.jitter)
     slots = getattr(args, "slots", None) or next_publish_times(con, ch_name, len(rows), per_day, start, end, args.every)
     rows = rows[:len(slots)]
+    only = getattr(args, "only", None)
+    ig = ig_cfg(cfg, ch_name)
+    music = music_opts(ig or {}, args)
+    if only == "instagram":
+        return schedule_instagram_only(con, cfg, args, report, ch_name, ch, rows, slots, music,
+                                       per_day, start, end)
+    if music and only != "youtube" and ig:
+        print(f"Instagram copies get a song: {music['song']}")
     yt = upload.service(ch)
     info = upload.channel(yt)
     if not info:
@@ -617,7 +662,8 @@ def cmd_schedule(con, cfg, args, report):
             con.commit()
             done.append((vid, slot, row["title"]))
             print(f"    scheduled https://youtube.com/shorts/{vid}")
-            park_for_instagram(con, cfg, ch_name, ch, row, video, report)
+            if only != "youtube":
+                park_for_instagram(con, cfg, ch_name, ch, row, video, report, music=music)
         except Exception as e:
             con.execute("UPDATE clips SET fails=fails+1, error=? WHERE id=?", (str(e)[:500], row["id"]))
             con.commit()
@@ -640,6 +686,38 @@ def cmd_schedule(con, cfg, args, report):
     report["scheduled"] = {"channel": ch.get("label", ch_name), "items": done,
                            "per_day": (f"spread over {args.spread:g}h" if getattr(args, "spread", None)
                                        else f"every {args.every} min" if args.every else f"{per_day}/day")}
+
+
+def schedule_instagram_only(con, cfg, args, report, ch_name, ch, rows, slots, music, per_day, start, end):
+    """--only instagram: render each clip and queue it as a Reel at its slot. Nothing goes to YouTube."""
+    if not ig_cfg(cfg, ch_name):
+        sys.exit(f"Instagram is not enabled for channel '{ch_name}' in config.yaml")
+    if music:
+        print(f"Song: {music['song']}")
+    plan = (f"spread over {args.spread:g}h" if getattr(args, "spread", None)
+            else f"every {args.every} min" if args.every else f"{per_day}/day")
+    print(f"Queuing {len(rows)} Reels for Instagram only ({plan}, {start}-{end} IST). "
+          "GitHub posts each one at its time.")
+    done = []
+    for i, (row, slot) in enumerate(zip(rows, slots), 1):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            when = parse_utc(slot).astimezone(IST).strftime("%d %b %H:%M")
+            print(f"[{i}/{len(rows)}] rendering clip {row['id']} ({row['start']:.0f}-{row['end']:.0f}s) -> {when} IST")
+            video = render(cfg, row, tmp / f"clip_{row['id']}.mp4")
+            park_for_instagram(con, cfg, ch_name, ch, row, video, report, music=music, strict=True)
+            con.execute("UPDATE clips SET ig_only=1, publish_at=?, posted_at=?, channel=?, error=NULL WHERE id=?",
+                        (slot, utc_iso(datetime.now(timezone.utc)), ch_name, row["id"]))
+            con.commit()
+            done.append((None, slot, row["title"]))
+            print(f"    queued for Instagram at {when} IST")
+        except Exception as e:
+            con.execute("UPDATE clips SET fails=fails+1, error=? WHERE id=?", (str(e)[:500], row["id"]))
+            con.commit()
+            report["errors"].append(f"Clip {row['id']} (Instagram) failed: {str(e)[:200]}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    report["scheduled"] = {"channel": "Instagram " + ch.get("label", ch_name), "items": done, "per_day": plan}
 
 
 # ---------------------------------------------------------------- AI pet stories (clips you generate)
@@ -912,6 +990,13 @@ def main():
     p.add_argument("--channel", help="channel key from config.yaml (for auth)")
     p.add_argument("--drive", action="store_true", help="(auth) log in to Google Drive (for Instagram cross-posting)")
     p.add_argument("-n", type=int, default=3)
+    p.add_argument("--only", choices=["youtube", "instagram"],
+                   help="(schedule) post to only one platform (default: YouTube + Instagram)")
+    p.add_argument("--music", help="(schedule) song for the Instagram copies: YouTube link, mp3 file, "
+                                   "or folder (random song); 'none' = no song")
+    p.add_argument("--music-volume", type=float, help="song loudness, 0-1 (default 0.25)")
+    p.add_argument("--original-volume", type=float, help="clip's own sound, 0-1 (default 1.0)")
+    p.add_argument("--music-start", help="start the song at this time, e.g. 1:05 (default: random)")
     args = p.parse_args()
 
     if args.command == "telegram-test":

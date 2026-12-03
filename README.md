@@ -200,3 +200,23 @@ python post_reel.py "D:\clips\video.mp4" --caption "My caption"  # local file, o
 python post_reel.py "<url>" --dry-run                            # test without publishing
 ```
 Uses the token in `intstoken.txt` (first line, gitignored) or `$env:IG_TOKEN`.
+
+### YouTube only / Instagram only
+```
+.\run_local.ps1 schedule <link> --only youtube     # Shorts on YouTube, no Instagram copy
+.\run_local.ps1 schedule <link> --only instagram   # Reels on Instagram only, nothing on YouTube
+```
+Without `--only`, every clip goes to both (Instagram at the same time as YouTube).
+Instagram-only clips are still posted by GitHub at their scheduled time.
+
+### Songs on Instagram Reels
+The song is mixed into the Instagram copy only (YouTube keeps the original sound).
+```
+.\run_local.ps1 schedule <link> --music "https://www.youtube.com/watch?v=SONG_ID"
+.\run_local.ps1 schedule <link> --music music --music-volume 0.3   # random song from .\music\
+python post_reel.py <url> --music "https://www.youtube.com/watch?v=SONG_ID" --music-start 0:45
+```
+- `--music` takes a YouTube link (downloaded once into `music\`), an mp3/m4a file, or a folder (random song each clip). `none` turns it off.
+- `--music-volume` song loudness (default 0.25), `--original-volume` clip's own sound (default 1.0), `--music-start` where the song starts (default random).
+- Always-on song: in `config.yaml` → `channels → viralhardin → instagram` add `music: "music"` (or `music: {song: "music", volume: 0.25}`).
+- Instagram's API can't use songs from Instagram's own music library, so the song is baked into the video. Use no-copyright music (YouTube Audio Library, NCS, Pixabay). Copyrighted film or pop songs can get the Reel muted or blocked.

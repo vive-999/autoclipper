@@ -3,6 +3,8 @@
     python post_reel.py <url or file>
     python post_reel.py <url> --caption "Carry ka reaction 😳 #carryminati"
     python post_reel.py <url> --dry-run        # upload + check, but don't publish
+    python post_reel.py <url> --music "https://youtube.com/watch?v=SONG"   # add a song underneath
+    python post_reel.py <url> --music music --music-volume 0.3             # random song from a folder
 
 <url> can be a YouTube / Shorts link, a direct .mp4 link, Google Drive, Twitch clip...
 (anything yt-dlp can download) or a video file on this PC.
@@ -74,6 +76,11 @@ def main():
     p.add_argument("--channel", default="viralhardin", help="channel key in config.yaml")
     p.add_argument("--no-feed", action="store_true", help="Reels tab only, not the profile grid")
     p.add_argument("--dry-run", action="store_true", help="upload and check, but don't publish")
+    p.add_argument("--music", help="song: YouTube link, audio file, or folder (random); 'none' = no song")
+    p.add_argument("--music-volume", type=float, default=0.25, help="song loudness 0-1 (default 0.25)")
+    p.add_argument("--original-volume", type=float, default=1.0, help="video's own sound 0-1 (default 1.0)")
+    p.add_argument("--music-start", help="start the song at e.g. 1:05 (default: random)")
+    p.add_argument("--audio-name", help="name shown for the Reel's audio (default: song name)")
     a = p.parse_args()
 
     ig = load_ig(a.channel)
@@ -89,6 +96,17 @@ def main():
         else:
             print("Downloading ...")
             video, info = download(a.source, Path(tmp))
+        audio = a.audio_name
+        if a.music and a.music.strip().lower() not in ("none", "off", "no"):
+            from clipper import music as mus
+            song = mus.pick(a.music, ROOT)
+            start = None
+            if a.music_start:
+                parts = [float(x) for x in a.music_start.split(":")]
+                start = sum(v * 60 ** i for i, v in enumerate(reversed(parts)))
+            print(f"Adding song: {mus.song_name(song)}")
+            video = mus.mix(video, song, Path(tmp) / "reel_music.mp4", a.music_volume, a.original_volume, start)
+            audio = audio or mus.song_name(song)
         size_mb = video.stat().st_size / 1e6
         caption = a.caption if a.caption is not None else make_caption(info)
         print(f"Video: {video.name} ({size_mb:.1f} MB)")
@@ -97,7 +115,8 @@ def main():
             sys.exit("Too big for a Reel (max ~300 MB).")
         print("Uploading to Instagram (processing can take a minute) ...")
         res = instagram.publish_reel(ig, tok, ig_id, video, caption,
-                                     share_to_feed=not a.no_feed, publish=not a.dry_run)
+                                     share_to_feed=not a.no_feed, publish=not a.dry_run,
+                                     audio_name=audio)
     if a.dry_run:
         print("Dry run OK — Instagram accepted the video. Nothing was published.")
     else:
