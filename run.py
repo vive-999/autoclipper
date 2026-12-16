@@ -282,13 +282,18 @@ def cmd_post(con, cfg, report):
         except Exception as e:
             report["errors"].append(f"{ch.get('label', ch_name)}: {e}")
             continue
+        from clipper import trends
+        try:
+            trending = trends.get(con, yt)
+        except Exception:
+            trending = []
         for row in rows:
             tmp = Path(tempfile.mkdtemp())
             try:
                 print(f"post[{ch_name}]: clip {row['id']} {row['start']:.0f}-{row['end']:.0f}s")
                 video = render(cfg, row, tmp / f"clip_{row['id']}.mp4")
-                vid = upload.upload(yt, video, row["title"], row["description"],
-                                    row["tags"].split(",") if row["tags"] else [], u)
+                desc, tags = yt_extras(row, trending)
+                vid = upload.upload(yt, video, row["title"], desc, tags, u)
                 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 con.execute("UPDATE clips SET video_id=?, posted_at=?, error=NULL, channel=? WHERE id=?",
                             (vid, now, ch_name, row["id"]))
@@ -318,13 +323,63 @@ def ig_cfg(cfg, ch_name):
     return ig if ig.get("enabled") else None
 
 
-def ig_caption(row) -> str:
+CTA_IG = ["Aapke saath kabhi aisa hua hai? Comment mein batao 👇",
+          "Tag karo us dost ko jo bilkul aise khelta hai 😂",
+          "Isko 1-10 mein kitna doge? 👇",
+          "Last wala part dobara dekho 😳 Comment karo kya dikha 👇",
+          "Agla part chahiye? Comment mein 'YES' likho 👇",
+          "Save kar lo, baad mein dost ko dikhana 😂"]
+CTA_YT = ["Comment mein batao aapka reaction 👇", "Aise aur clips ke liye Subscribe karo 🔔",
+          "Agla part chahiye? Comment karo 👇", "Dost ko share karo jo aise khelta hai 😂"]
+
+
+def cta(ig: dict | None, kind: str = "ig") -> str:
+    lines = (ig or {}).get("engagement") or (CTA_IG if kind == "ig" else CTA_YT)
+    return random.choice(lines)
+
+
+def ig_caption(row, ig: dict | None = None, trending: list | None = None) -> str:
+    """Hook, a comment prompt, the credit line, then max ~12 hashtags (clip's own + trending)."""
     hook = row["hook"] or row["title"]
     tags = [t for t in (row["tags"] or "").split(",") if t and t.lower() != "#shorts"]
-    tags = tags + [t for t in ("#reels", "#reelsindia") if t not in tags]
-    desc = "\n".join(l for l in (row["description"] or "").splitlines()
-                     if l.strip() and not all(w.startswith("#") for w in l.split()))
-    return f"{hook}\n\n{desc.strip()}\n\n{' '.join(tags)}"
+    if trending:
+        from clipper import trends
+        tags = trends.pick(trending, f"{hook} {row['title']} {' '.join(tags)}", tags, 5) + tags
+    tags = tags + [t for t in ("#reels", "#reelsindia") if t.lower() not in {x.lower() for x in tags}]
+    tags = list(dict.fromkeys(tags))[:12]
+    desc = [l for l in (row["description"] or "").splitlines()
+            if l.strip() and not all(w.startswith("#") for w in l.split()) and "http" not in l][:2]
+    follow = (ig or {}).get("follow_line", "Roz naye gaming moments ke liye follow karo 🎮")
+    parts = [hook, cta(ig, "ig"), "\n".join(desc), follow, " ".join(tags)]
+    return "\n\n".join(p for p in parts if p and p.strip())
+
+
+def yt_extras(row, trending: list | None, ig: dict | None = None) -> tuple[str, list[str]]:
+    """YouTube description + tags with a comment prompt and today's trending tags added."""
+    tags = [t for t in (row["tags"] or "").split(",") if t]
+    extra = []
+    if trending:
+        from clipper import trends
+        extra = trends.pick(trending, f"{row['hook'] or ''} {row['title']} {' '.join(tags)}", tags, 4)
+    desc = (row["description"] or "").rstrip()
+    lines = desc.split("\n\n")
+    body = "\n\n".join(lines[:-1]) if len(lines) > 1 and lines[-1].startswith("#") else desc
+    tagline = " ".join(list(dict.fromkeys(tags[:2] + extra + tags[2:]))[:15])
+    desc = f"{body}\n\n{cta(None, 'yt')}\n\n{tagline}".strip()
+    return desc[:5000], tags + extra
+
+
+def trending_tags(con, ch) -> list[str]:
+    """Today's trending tags (cached daily); [] if YouTube can't be reached."""
+    from clipper import trends, upload
+    try:
+        yt = upload.service(ch)
+    except Exception:
+        yt = None
+    try:
+        return trends.get(con, yt)
+    except Exception:
+        return []
 
 
 def music_opts(ig: dict, args=None) -> dict | None:
@@ -399,9 +454,10 @@ def cmd_instagram(con, cfg, report, max_per_run=None):
         ig_id = str(prof.get("user_id") or prof.get("id"))
         _ig_token_age(con, ig, tok, report)
         n = max_per_run or int(ig.get("per_run", 3))
-        late = utc_iso(datetime.now(timezone.utc) - timedelta(hours=float(ig.get("max_late_hours", 6))))
+        late = utc_iso(datetime.now(timezone.utc) - timedelta(hours=float(ig.get("max_late_hours", 48))))
         stale = con.execute("SELECT id, drive_id FROM clips WHERE drive_id IS NOT NULL AND ig_media_id IS NULL "
-                            "AND COALESCE(channel, ?) = ? AND publish_at IS NOT NULL AND publish_at < ?",
+                            "AND COALESCE(channel, ?) = ? AND COALESCE(ig_at, publish_at) IS NOT NULL "
+                            "AND COALESCE(ig_at, publish_at) < ?",
                             (ch_name, ch_name, late)).fetchall()
         if stale:
             from clipper import gdrive as _gd
@@ -411,20 +467,23 @@ def cmd_instagram(con, cfg, report, max_per_run=None):
                 con.execute("UPDATE clips SET drive_id=NULL, ig_error='skipped: too late' WHERE id=?", (r["id"],))
             con.commit()
             report["warnings"].append(f"Instagram: skipped {len(stale)} Reel(s) that were more than "
-                                      f"{ig.get('max_late_hours', 6)}h late.")
+                                      f"{ig.get('max_late_hours', 48)}h late — run `python run.py ig-catchup` "
+                                      "on your PC to queue them again.")
         rows = con.execute(
             "SELECT * FROM clips WHERE drive_id IS NOT NULL AND ig_media_id IS NULL AND ig_fails < 3 "
-            "AND COALESCE(channel, ?) = ? AND (publish_at IS NULL OR publish_at <= ?) "
-            "ORDER BY COALESCE(publish_at, posted_at) LIMIT ?", (ch_name, ch_name, now_iso, n)).fetchall()
+            "AND COALESCE(channel, ?) = ? AND (COALESCE(ig_at, publish_at) IS NULL OR COALESCE(ig_at, publish_at) <= ?) "
+            "ORDER BY COALESCE(ig_at, publish_at, posted_at) LIMIT ?", (ch_name, ch_name, now_iso, n)).fetchall()
         if not rows:
             continue
+        trending = trending_tags(con, ch) if ig.get("trending_tags", True) else []
         drive = upload.drive_service(ch)
         for row in rows:
             tmp = Path(tempfile.mkdtemp())
             try:
                 print(f"instagram: clip {row['id']}")
                 video = gdrive.get(drive, row["drive_id"], tmp / "reel.mp4")
-                res = instagram.publish_reel(ig, tok, ig_id, video, ig_caption(row), audio_name=row["ig_audio"])
+                res = instagram.publish_reel(ig, tok, ig_id, video, ig_caption(row, ig, trending),
+                                             audio_name=row["ig_audio"])
                 con.execute("UPDATE clips SET ig_media_id=?, ig_permalink=?, ig_posted_at=?, ig_error=NULL WHERE id=?",
                             (res["id"], res["permalink"], now_iso, row["id"]))
                 con.commit()
@@ -645,6 +704,12 @@ def cmd_schedule(con, cfg, args, report):
             "account (e.g. raj.viveknew999) / the channel itself. Nothing was rendered; your clips are saved.")
         return
     print(f"Logged in as channel: {info['name']}")
+    from clipper import trends
+    try:
+        trending = trends.get(con, yt)
+        print(f"Trending now: {' '.join('#' + t for t in trending[:8])}")
+    except Exception:
+        trending = []
     plan = (f"spread over {args.spread:g}h at random times" if getattr(args, "spread", None)
             else f"one every {args.every} min" if args.every else f"{per_day}/day")
     print(f"Scheduling {len(rows)} Shorts on {info['name']}: {plan} between {start}-{end} IST")
@@ -655,8 +720,8 @@ def cmd_schedule(con, cfg, args, report):
             when = parse_utc(slot).astimezone(IST).strftime("%d %b %H:%M")
             print(f"[{i}/{len(rows)}] rendering clip {row['id']} ({row['start']:.0f}-{row['end']:.0f}s) -> {when} IST")
             video = render(cfg, row, tmp / f"clip_{row['id']}.mp4")
-            vid = upload.upload(yt, video, row["title"], row["description"],
-                                row["tags"].split(",") if row["tags"] else [], cfg["upload"], slot)
+            desc, tags = yt_extras(row, trending)
+            vid = upload.upload(yt, video, row["title"], desc, tags, cfg["upload"], slot)
             con.execute("UPDATE clips SET video_id=?, posted_at=?, publish_at=?, channel=?, error=NULL WHERE id=?",
                         (vid, utc_iso(datetime.now(timezone.utc)), slot, ch_name, row["id"]))
             con.commit()
@@ -718,6 +783,66 @@ def schedule_instagram_only(con, cfg, args, report, ch_name, ch, rows, slots, mu
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     report["scheduled"] = {"channel": "Instagram " + ch.get("label", ch_name), "items": done, "per_day": plan}
+
+
+def ig_slots(n: int, every_min: int, start: str, end: str) -> list[str]:
+    """n times (UTC iso) every `every_min` minutes from ~15 min from now, only between start-end IST."""
+    sh, sm = map(int, start.split(":"))
+    eh, em = map(int, end.split(":"))
+    t = datetime.now(IST) + timedelta(minutes=15)
+    out = []
+    while len(out) < n:
+        day_start = t.replace(hour=sh, minute=sm, second=0, microsecond=0)
+        day_end = t.replace(hour=eh, minute=em, second=0, microsecond=0)
+        if t < day_start:
+            t = day_start
+        if t > day_end:
+            t = day_start + timedelta(days=1)
+            continue
+        out.append(utc_iso(t + timedelta(minutes=random.randint(-7, 7))))
+        t += timedelta(minutes=every_min)
+    return out
+
+
+def cmd_ig_catchup(con, cfg, args, report):
+    """Queue again the Reels that never went live on Instagram (skipped because GitHub ran late).
+    Re-renders each clip from its source on this PC, adds the song if given, posts at new times."""
+    chs = channels(cfg)
+    ch_name = args.channel or next((k for k in chs if ig_cfg(cfg, k)), None)
+    if not ch_name or not ig_cfg(cfg, ch_name):
+        sys.exit("Instagram is not enabled for any channel in config.yaml")
+    ch, ig = chs[ch_name], ig_cfg(cfg, ch_name)
+    rows = con.execute(
+        "SELECT * FROM clips WHERE COALESCE(channel, ?) = ? AND ig_media_id IS NULL AND drive_id IS NULL "
+        "AND (ig_error LIKE 'skipped%' OR ig_fails >= 3) ORDER BY views DESC, score DESC LIMIT ?",
+        (ch_name, ch_name, args.limit or 1000)).fetchall()
+    if not rows:
+        print("Nothing to catch up — every clip already went to Instagram.")
+        return
+    sc = cfg.get("schedule", {})
+    start, end = args.start or sc.get("start", "09:00"), args.end or sc.get("end", "23:00")
+    every = args.every or 90
+    slots = ig_slots(len(rows), every, start, end)
+    music = music_opts(ig, args)
+    print(f"Re-queuing {len(rows)} Reels for Instagram, one every ~{every} min ({start}-{end} IST)"
+          + (f", song: {music['song']}" if music else ""))
+    done = []
+    for i, (row, slot) in enumerate(zip(rows, slots), 1):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            when = parse_utc(slot).astimezone(IST).strftime("%d %b %H:%M")
+            print(f"[{i}/{len(rows)}] clip {row['id']} -> Instagram {when} IST")
+            video = render(cfg, row, tmp / f"clip_{row['id']}.mp4")
+            park_for_instagram(con, cfg, ch_name, ch, row, video, report, music=music, strict=True)
+            con.execute("UPDATE clips SET ig_at=?, ig_error=NULL, ig_fails=0 WHERE id=?", (slot, row["id"]))
+            con.commit()
+            done.append((row["video_id"], slot, row["title"]))
+        except Exception as e:
+            report["errors"].append(f"Clip {row['id']} (Instagram catch-up) failed: {str(e)[:200]}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    report["scheduled"] = {"channel": "Instagram " + ch.get("label", ch_name), "items": done,
+                           "per_day": f"every ~{every} min"}
 
 
 # ---------------------------------------------------------------- AI pet stories (clips you generate)
@@ -971,7 +1096,7 @@ def cmd_telegram_test():
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["ci", "plan", "post", "stats", "preview", "auth", "telegram-test",
-                                        "schedule", "instagram", "story"])
+                                        "schedule", "instagram", "story", "ig-catchup"])
     p.add_argument("url", nargs="?", help="(schedule) stream/video link to clip; (story) story folder or stories dir")
     p.add_argument("--preview", action="store_true", help="(story) build into output/ without uploading")
     p.add_argument("--per-day", type=int, help="(schedule) Shorts published per day (default from config, 10)")
@@ -1032,9 +1157,10 @@ def main():
         return
 
     report = {"posted": [], "planned": [], "warnings": [], "errors": [], "channels": []}
-    if args.command in ("schedule", "story"):
+    if args.command in ("schedule", "story", "ig-catchup"):
         try:
-            (cmd_schedule if args.command == "schedule" else cmd_story)(con, cfg, args, report)
+            {"schedule": cmd_schedule, "story": cmd_story, "ig-catchup": cmd_ig_catchup}[args.command](
+                con, cfg, args, report)
         except SystemExit:
             raise
         except Exception as e:

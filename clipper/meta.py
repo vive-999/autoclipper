@@ -104,7 +104,10 @@ def topic(meta: dict) -> str:
     """Short topic from the source title, e.g. 'CARRYMINATI PLAYS GTA VI' -> 'GTA VI'."""
     t = re.sub(r"\[.*?\]|\(.*?\)|#\S+|\|.*$", "", meta.get("title", "")).strip()
     m = re.search(r"\bplays?\s+(.+)$", t, re.I)
-    return (m.group(1) if m else t).strip()[:40]
+    t = (m.group(1) if m else t).strip()
+    t = re.split(r"\s[-–—]\s|:|,|\s/\s", t)[0]                     # 'Asphalt 9: Legends - Gameplay' -> 'Asphalt 9'
+    t = " ".join(w for w in t.split() if w.lower() not in JUNK_WORDS)
+    return t.strip()[:30] or "stream"
 
 
 BAD = set("""bc mc bsdk bkl chutiya chutiye madarchod behenchod bhosdi bhosdike gandu randi lund lauda loda harami
@@ -112,8 +115,33 @@ kamina saala sala kutta kutte fuck fucking shit bitch asshole dick porn sex nude
 robux giveaway subscribe subscribed channel link promo free telegram whatsapp""".split())
 
 
+JUNK_WORDS = set("""gameplay android ios pc uhd hd fhd 4k 8k 1080p 1440p 2160p fps 60fps 120fps edition processor
+motherboard mobo ram ssd hdd nvme gpu cpu monitor graphics specs spec settings setup download apk mod version
+chapter episode part ep gb tb mhz ghz hz rgb intel amd nvidia rtx gtx ryzen asus rog msi gigabyte aorus corsair
+logitech razer keyboard mouse headset mic webcam playlist timestamps chapters credits music song prod official
+trailer review walkthrough tutorial guide""".split())
+
+
+def is_junk(text: str) -> bool:
+    """Spec lists, links, product codes and gameplay labels — e.g. 'CPU: Intel Core i9 14900K',
+    'Com/app/1815780/Asphalt_9', 'Asphalt 9 (2023) - Gameplay (PC UHD) [4K60FPS]'."""
+    t = text.strip()
+    if re.match(r"^\W*[A-Za-z][A-Za-z .]{0,14}:\s", t):            # 'CPU: ...', 'Monitor: ...'
+        return True
+    if re.search(r"[®™►▶•|\[\]{}<>=_]|\w/\w|\.(com|gg|tv|in|ly)\b", t, re.I):
+        return True
+    words = re.findall(r"[A-Za-z0-9]+", t.lower())
+    if sum(bool(re.search(r"\d", w)) for w in words) >= 2:            # model numbers, years, sizes
+        return True
+    if any(re.fullmatch(r"(?=.*\d)(?=.*[a-z])[a-z0-9]{4,}", w) for w in words):   # PG32UCDM, 9800x3d
+        return True
+    return sum(w in JUNK_WORDS for w in words) >= 1
+
+
 def clean_hook(text: str) -> str | None:
     """Turn a viewer comment into a short on-screen headline, or None if unsuitable."""
+    if is_junk(TS.sub("", text)):
+        return None
     t = TS.sub("", text)                                        # drop timestamps
     t = re.sub(r"https?://\S+|www\.\S+|@\S+|#\S+", "", t)      # links, mentions, hashtags
     t = re.sub(r"\s+", " ", t).strip(" -:|.,")

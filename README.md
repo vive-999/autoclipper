@@ -220,3 +220,16 @@ python post_reel.py <url> --music "https://www.youtube.com/watch?v=SONG_ID" --mu
 - `--music-volume` song loudness (default 0.25), `--original-volume` clip's own sound (default 1.0), `--music-start` where the song starts (default random).
 - Always-on song: in `config.yaml` → `channels → viralhardin → instagram` add `music: "music"` (or `music: {song: "music", volume: 0.25}`).
 - Instagram's API can't use songs from Instagram's own music library, so the song is baked into the video. Use no-copyright music (YouTube Audio Library, NCS, Pixabay). Copyrighted film or pop songs can get the Reel muted or blocked.
+
+### More reach (Dec 2026)
+- **Trending tags:** once a day AutoClipper reads YouTube's *Trending in India* gaming chart and adds the trending
+  hashtags that match each clip's game (plus general gaming tags) to Instagram captions and YouTube descriptions/tags.
+  Turn off: `instagram: trending_tags: false`.
+- **Comment prompts:** every caption gets a Hinglish question/CTA ("Tag karo us dost ko…"). Your own list:
+  `instagram: engagement: [...]` in config.yaml.
+- **Better hooks:** spec lists, links and product codes from video descriptions (e.g. "CPU: Intel i9 14900K")
+  are no longer used as on-screen hooks; the Hinglish templates are used instead.
+- **No more lost Reels:** late Reels are posted up to 48h after their time (`max_late_hours`).
+- **Catch up missed Reels:** `python run.py ig-catchup` (on your PC) re-renders every clip that never reached
+  Instagram and queues it, one every ~90 min between 09:00-23:00 IST. Options: `--every 60`, `--limit 10`,
+  `--music "<song link>"`.

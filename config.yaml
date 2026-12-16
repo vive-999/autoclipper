@@ -20,7 +20,10 @@ channels:
       enabled: true
       token_secret: IG_TOKEN          # GitHub secret with the token from your Meta app
       per_run: 3                      # max Reels per check (GitHub checks every 30 min)
-      max_late_hours: 6               # skip a Reel if its time passed more than this long ago
+      max_late_hours: 48              # post late Reels up to 48h after their time (GitHub's timer often runs late)
+      trending_tags: true             # add today's trending India gaming hashtags to every caption
+      # engagement:                   # your own comment prompts (one is picked at random); default list in run.py
+      #   - "Aapke saath kabhi aisa hua hai? Comment mein batao 👇"
       api_version: "v25.0"
       api_host: "https://graph.facebook.com"   # Unified-login token (Meta app made Dec 2026)
       ig_user_id: "17841465519644852"          # @viralhardin
